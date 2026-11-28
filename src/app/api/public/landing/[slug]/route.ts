@@ -33,6 +33,7 @@ export async function GET(
       id: true,
       name: true,
       slug: true,
+      siglas: true,
       logoUrl: true,
       status: true,
       primaryColor: true,
@@ -53,6 +54,7 @@ export async function GET(
     club: {
       name: club.name,
       slug: club.slug,
+      siglas: club.siglas,
       logoUrl: club.logoUrl,
       primaryColor: club.primaryColor,
       secondaryColor: club.secondaryColor,
