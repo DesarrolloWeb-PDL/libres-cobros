@@ -70,6 +70,7 @@ export async function GET(
       appearance: content.appearance,
       backgrounds: content.backgrounds,
       social: content.social,
+      sections: content.sections,
     },
   });
 }

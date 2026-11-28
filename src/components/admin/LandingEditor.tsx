@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Image as ImageIcon, Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Image as ImageIcon, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui/toast';
 import {
+  BUILTIN_SECTION_LABELS,
   SOCIAL_PLATFORMS,
   type LandingContent,
   type SocialPlatform,
@@ -197,6 +198,25 @@ export function LandingEditor() {
 
   const patch = (partial: Partial<LandingContent>) => setContent({ ...content, ...partial });
 
+  // Gestor de secciones: orden, visibilidad y creación de customs.
+  const moveSection = (index: number, delta: number) => {
+    const next = [...content.sections];
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    const moved = next[index];
+    next[index] = next[target];
+    next[target] = moved;
+    patch({ sections: next });
+  };
+  const toggleSection = (index: number) =>
+    patch({
+      sections: content.sections.map((s, i) => (i === index ? { ...s, visible: !s.visible } : s)),
+    });
+  const updateSection = (index: number, partial: Partial<(typeof content.sections)[number]>) =>
+    patch({ sections: content.sections.map((s, i) => (i === index ? { ...s, ...partial } : s)) });
+  const removeSection = (index: number) =>
+    patch({ sections: content.sections.filter((_, i) => i !== index) });
+
   return (
     <div className="space-y-6">
       {/* URL de la landing (spec S4) */}
@@ -317,6 +337,117 @@ export function LandingEditor() {
             />
           </div>
         </div>
+      </SectionCard>
+
+      {/* Gestor de secciones: orden + mostrar/ocultar + crear */}
+      <SectionCard
+        title="Secciones"
+        zone="sections"
+        description="Qué secciones tiene la landing, en qué orden aparecen y cuáles creás nuevas. El ojo muestra/oculta; las flechas ordenan."
+        saving={saving === 'sections'}
+        onSave={() => saveSection('sections', { sections: content.sections })}
+      >
+        {content.sections.map((section, index) => {
+          const isCustom = section.kind === 'custom';
+          const label =
+            section.kind === 'custom'
+              ? section.title || 'Sección nueva'
+              : BUILTIN_SECTION_LABELS[section.kind];
+          return (
+            <div
+              key={section.id}
+              className={`space-y-3 rounded-xl border p-4 ${section.visible ? '' : 'opacity-60'}`}
+            >
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Mover arriba"
+                  disabled={index === 0}
+                  onClick={() => moveSection(index, -1)}
+                >
+                  <ArrowUp className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="Mover abajo"
+                  disabled={index === content.sections.length - 1}
+                  onClick={() => moveSection(index, 1)}
+                >
+                  <ArrowDown className="size-4" />
+                </Button>
+                <span className="ml-1 min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
+                {!isCustom && (
+                  <span className="mr-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                    Fija
+                  </span>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={section.visible ? 'Ocultar sección' : 'Mostrar sección'}
+                  onClick={() => toggleSection(index)}
+                >
+                  {section.visible ? (
+                    <Eye className="size-4" />
+                  ) : (
+                    <EyeOff className="size-4 text-muted-foreground" />
+                  )}
+                </Button>
+                {isCustom && (
+                  <Button variant="ghost" size="sm" aria-label="Eliminar sección" onClick={() => removeSection(index)}>
+                    <Trash2 className="size-4 text-destructive" />
+                  </Button>
+                )}
+              </div>
+
+              {isCustom && (
+                <>
+                  <Input
+                    placeholder="Título de la sección"
+                    value={section.title}
+                    onChange={(e) => updateSection(index, { title: e.target.value })}
+                  />
+                  <Textarea
+                    className="min-h-[120px]"
+                    placeholder="Texto de la sección (los párrafos se separan con una línea en blanco)"
+                    value={section.body}
+                    onChange={(e) => updateSection(index, { body: e.target.value })}
+                  />
+                  <ImageField
+                    label="Imagen de fondo (efecto parallax)"
+                    value={section.image}
+                    maxBytes={COVER_MAX_BYTES}
+                    onChange={(image) => updateSection(index, { image })}
+                  />
+                </>
+              )}
+
+              {!section.visible && (
+                <p className="text-xs text-muted-foreground">
+                  Oculta — no se muestra en la landing ni en el menú.
+                </p>
+              )}
+            </div>
+          );
+        })}
+        <Button
+          variant="outline"
+          className="gap-2"
+          disabled={content.sections.filter((s) => s.kind === 'custom').length >= 6}
+          onClick={() =>
+            patch({
+              sections: [
+                ...content.sections,
+                { id: newId('cs'), kind: 'custom', visible: true, title: '', body: '', image: null },
+              ],
+            })
+          }
+        >
+          <Plus className="size-4" />
+          Agregar sección
+        </Button>
       </SectionCard>
 
       {/* Eventos / flyers (spec S1, S3) */}
@@ -704,40 +835,6 @@ export function LandingEditor() {
             />
             Tema oscuro
           </label>
-
-          <div className="rounded-xl border p-3">
-            <p className="mb-2 text-sm font-medium">Secciones visibles</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {(
-                [
-                  ['events', 'Eventos'],
-                  ['authorities', 'Autoridades'],
-                  ['contacts', 'Contactos'],
-                  ['history', 'Historia'],
-                ] as const
-              ).map(([key, label]) => (
-                <label key={key} className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="size-4 rounded border-gray-300"
-                    checked={content.appearance.sections[key]}
-                    onChange={(e) =>
-                      patch({
-                        appearance: {
-                          ...content.appearance,
-                          sections: {
-                            ...content.appearance.sections,
-                            [key]: e.target.checked,
-                          },
-                        },
-                      })
-                    }
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </div>
 
           <div className="rounded-xl border p-3">
             <p className="mb-2 text-sm font-medium">Estilo de la portada</p>

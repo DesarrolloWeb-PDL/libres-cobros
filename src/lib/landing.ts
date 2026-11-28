@@ -16,6 +16,7 @@ export const LANDING_KEYS = {
   appearance: 'landing_appearance',
   backgrounds: 'landing_backgrounds',
   social: 'landing_social',
+  sections: 'landing_sections',
 } as const;
 
 /** Section key → background image (data-URL) with parallax on the landing.
@@ -39,6 +40,30 @@ export interface LandingSocial {
   platform: SocialPlatform;
   url: string;
 }
+
+/** Ordered section list: built-in kinds reference the shared content blocks;
+ *  `custom` sections carry their own title/body/cover image. Array order is
+ *  the landing display order; `visible` toggles the section (and its nav link). */
+export type SectionKind = 'events' | 'history' | 'authorities' | 'contacts' | 'custom';
+export const SECTION_KINDS: readonly SectionKind[] = ['events', 'history', 'authorities', 'contacts', 'custom'];
+
+export const BUILTIN_SECTION_LABELS: Record<Exclude<SectionKind, 'custom'>, string> = {
+  events: 'Eventos',
+  history: 'Historia',
+  authorities: 'Autoridades',
+  contacts: 'Contacto',
+};
+
+export interface LandingSectionItem {
+  id: string;
+  kind: SectionKind;
+  visible: boolean;
+  title: string;
+  body: string;
+  image: string | null;
+}
+
+const DEFAULT_SECTION_KINDS: SectionKind[] = ['events', 'history', 'authorities', 'contacts'];
 
 export interface LandingCover {
   image: string | null;
@@ -91,6 +116,7 @@ export interface LandingContent {
   appearance: LandingAppearance;
   backgrounds: LandingBackgrounds;
   social: LandingSocial[];
+  sections: LandingSectionItem[];
 }
 
 export const DEFAULT_APPEARANCE: LandingAppearance = {
@@ -128,6 +154,66 @@ function readList<T>(
     .filter((item) => item && typeof item === 'object')
     .slice(0, maxItems)
     .map((item, index) => normalize(item as Record<string, unknown>, index));
+}
+
+/** Normalizes the stored section list, or materializes the default from the
+ *  legacy `appearance.sections` visibility when the key does not exist yet
+ *  (no migration: old data keeps working unchanged). */
+function readSections(
+  raw: string | undefined,
+  appearance: LandingAppearance
+): LandingSectionItem[] {
+  const parsed = parseJson<unknown>(raw, []);
+  const fromStorage: LandingSectionItem[] = Array.isArray(parsed)
+    ? parsed
+        .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+        .slice(0, 12)
+        .flatMap((item, index) => {
+          const kind = item.kind;
+          if (typeof kind !== 'string' || !SECTION_KINDS.includes(kind as SectionKind)) return [];
+          const builtin = kind !== 'custom';
+          return [
+            {
+              id: typeof item.id === 'string' && item.id ? item.id : builtin ? kind : `cs-${index}`,
+              kind: kind as SectionKind,
+              visible: item.visible !== false,
+              title: String(item.title ?? '').slice(0, 140),
+              body: String(item.body ?? '').slice(0, 20000),
+              image:
+                typeof item.image === 'string' && item.image.startsWith('data:image/')
+                  ? item.image.slice(0, 3_000_000)
+                  : null,
+            },
+          ];
+        })
+    : [];
+
+  if (fromStorage.length) {
+    // The four built-ins are never deletable (only hidden): append any missing.
+    const present = new Set(fromStorage.filter((s) => s.kind !== 'custom').map((s) => s.kind));
+    for (const kind of DEFAULT_SECTION_KINDS) {
+      if (!present.has(kind)) {
+        fromStorage.push({
+          id: kind,
+          kind,
+          visible: appearance.sections[kind as keyof typeof appearance.sections] ?? true,
+          title: '',
+          body: '',
+          image: null,
+        });
+      }
+    }
+    return fromStorage;
+  }
+
+  return DEFAULT_SECTION_KINDS.map((kind) => ({
+    id: kind,
+    kind,
+    visible: appearance.sections[kind as keyof typeof appearance.sections] ?? true,
+    title: '',
+    body: '',
+    image: null,
+  }));
 }
 
 /** Tolerant read used by the public API (specs S1-S3). */
@@ -209,5 +295,6 @@ export function readLandingContent(values: Record<string, string>): LandingConte
         Object.prototype.hasOwnProperty.call(SOCIAL_PLATFORMS, item.platform) &&
         /^https?:\/\//.test(item.url)
     ),
+    sections: readSections(values[LANDING_KEYS.sections], appearance),
   };
 }

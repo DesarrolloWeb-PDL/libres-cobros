@@ -73,6 +73,15 @@ const SocialSchema = z.object({
   url: z.string().url('URL inválida').max(300),
 });
 
+const SectionSchema = z.object({
+  id: z.string().max(40).optional(),
+  kind: z.enum(['events', 'history', 'authorities', 'contacts', 'custom']),
+  visible: z.boolean(),
+  title: z.string().max(140),
+  body: z.string().max(20000),
+  image: imageField(3_000_000).optional(),
+});
+
 const PatchLandingSchema = z.object({
   url: z.string().url('URL inválida').nullable().optional(),
   cover: CoverSchema.nullable().optional(),
@@ -83,6 +92,8 @@ const PatchLandingSchema = z.object({
   appearance: AppearanceSchema.optional(),
   backgrounds: BackgroundsSchema.optional(),
   social: z.array(SocialSchema).max(6, 'Máximo 6 redes').optional(),
+  // Full list replace; `null` deletes the key so reads materialize the default.
+  sections: z.array(SectionSchema).max(12, 'Máximo 12 secciones').nullable().optional(),
 });
 
 type PatchInput = z.infer<typeof PatchLandingSchema>;
@@ -131,6 +142,20 @@ function buildWrites(data: PatchInput): { key: string; value: string }[] {
     writes.push({
       key: LANDING_KEYS.social,
       value: JSON.stringify(withIds(data.social, 'so')),
+    });
+  }
+  if (data.sections !== undefined) {
+    writes.push({
+      key: LANDING_KEYS.sections,
+      value:
+        data.sections === null
+          ? ''
+          : JSON.stringify(
+              data.sections.map((section, index) => ({
+                ...section,
+                id: section.id || (section.kind === 'custom' ? `cs-${index}-${Date.now().toString(36)}` : section.kind),
+              }))
+            ),
     });
   }
 

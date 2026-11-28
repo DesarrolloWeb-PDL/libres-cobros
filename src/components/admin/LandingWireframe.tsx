@@ -14,7 +14,8 @@ export type WireZone =
   | 'history'
   | 'authorities'
   | 'contacts'
-  | 'social';
+  | 'social'
+  | 'sections';
 
 interface LandingWireframeProps {
   zone: WireZone;
@@ -30,7 +31,14 @@ const ZONE_LABEL: Record<WireZone, string> = {
   authorities: 'autoridades',
   contacts: 'contactos',
   social: 'redes en el footer',
+  sections: 'las secciones del cuerpo',
 };
+
+/** The 'sections' zone lights up every content block at once. */
+function zoneActive(zone: WireZone, candidate: WireZone): boolean {
+  if (zone === candidate) return true;
+  return zone === 'sections' && ['events', 'history', 'authorities', 'contacts'].includes(candidate);
+}
 
 const PRIMARY = 'var(--primary)';
 const MUTED = 'var(--muted)';
@@ -43,7 +51,7 @@ function fillFor(on: boolean, base: string): string {
 }
 
 export function LandingWireframe({ zone, className = '' }: LandingWireframeProps) {
-  const on = (z: WireZone) => zone === z;
+  const on = (z: WireZone) => zoneActive(zone, z);
   const stroke = (z: WireZone) => (on(z) ? PRIMARY : BORDER);
   const sw = (z: WireZone) => (on(z) ? 1.8 : 1);
   // Non-focused zones recede so the active one pops.
