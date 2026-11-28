@@ -8,7 +8,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui/toast';
-import type { LandingContent } from '@/lib/landing';
+import {
+  SOCIAL_PLATFORMS,
+  type LandingContent,
+  type SocialPlatform,
+} from '@/lib/landing';
 import { LandingWireframe, type WireZone } from '@/components/admin/LandingWireframe';
 
 const COVER_MAX_BYTES = 2 * 1024 * 1024;
@@ -577,6 +581,82 @@ export function LandingEditor() {
         >
           <Plus className="size-4" />
           Agregar contacto
+        </Button>
+      </SectionCard>
+
+      {/* Redes sociales (iconos en el footer con link) */}
+      <SectionCard
+        title="Redes sociales"
+        zone="social"
+        description="Iconos en el footer de la landing con link a cada red. Elegí la red y pegá su URL."
+        saving={saving === 'social'}
+        onSave={() => saveSection('social', { social: content.social })}
+      >
+        {content.social.length === 0 && (
+          <p className="text-sm text-muted-foreground">Todavía no agregaste redes sociales.</p>
+        )}
+        {content.social.map((item, index) => (
+          <div key={item.id} className="grid items-end gap-3 sm:grid-cols-[160px_1fr_auto]">
+            <div className="space-y-2">
+              <Label htmlFor={`social-platform-${index}`}>Red</Label>
+              <select
+                id={`social-platform-${index}`}
+                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-base md:text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                value={item.platform}
+                onChange={(e) =>
+                  patch({
+                    social: content.social.map((s, i) =>
+                      i === index ? { ...s, platform: e.target.value as SocialPlatform } : s
+                    ),
+                  })
+                }
+              >
+                {Object.entries(SOCIAL_PLATFORMS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={`social-url-${index}`}>Link</Label>
+              <Input
+                id={`social-url-${index}`}
+                type="url"
+                placeholder="https://instagram.com/..."
+                value={item.url}
+                onChange={(e) =>
+                  patch({
+                    social: content.social.map((s, i) => (i === index ? { ...s, url: e.target.value } : s)),
+                  })
+                }
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Eliminar red ${index + 1}`}
+              onClick={() => patch({ social: content.social.filter((_, i) => i !== index) })}
+            >
+              <Trash2 className="size-4 text-destructive" />
+            </Button>
+          </div>
+        ))}
+        <Button
+          variant="outline"
+          className="gap-2"
+          disabled={content.social.length >= 6}
+          onClick={() =>
+            patch({
+              social: [
+                ...content.social,
+                { id: newId('so'), platform: 'instagram', url: '' },
+              ],
+            })
+          }
+        >
+          <Plus className="size-4" />
+          Agregar red
         </Button>
       </SectionCard>
 

@@ -69,6 +69,7 @@ export async function GET(
       history: content.history,
       appearance: content.appearance,
       backgrounds: content.backgrounds,
+      social: content.social,
     },
   });
 }

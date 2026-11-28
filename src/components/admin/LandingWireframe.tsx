@@ -13,7 +13,8 @@ export type WireZone =
   | 'events'
   | 'history'
   | 'authorities'
-  | 'contacts';
+  | 'contacts'
+  | 'social';
 
 interface LandingWireframeProps {
   zone: WireZone;
@@ -28,6 +29,7 @@ const ZONE_LABEL: Record<WireZone, string> = {
   history: 'bloque de historia',
   authorities: 'autoridades',
   contacts: 'contactos',
+  social: 'redes en el footer',
 };
 
 const PRIMARY = 'var(--primary)';
@@ -127,13 +129,22 @@ export function LandingWireframe({ zone, className = '' }: LandingWireframeProps
         <rect x="125" y="93" width="36" height="3" rx="1.5" fill={ink('contacts')} opacity="0.5" />
       </g>
 
-      {/* footer strip */}
-      <g opacity={zone === 'site' ? 1 : 0.5}>
-        <rect x="6" y="104" width="168" height="12" rx="3" fill="color-mix(in srgb, var(--muted) 25%, transparent)" stroke={BORDER} strokeWidth="1" />
-        <rect x="12" y="108.5" width="22" height="3" rx="1.5" fill={MUTED} opacity="0.7" />
-        <rect x="38" y="108.5" width="22" height="3" rx="1.5" fill={MUTED} opacity="0.7" />
-        <rect x="64" y="108.5" width="22" height="3" rx="1.5" fill={MUTED} opacity="0.7" />
-        <rect x="128" y="108.5" width="40" height="3" rx="1.5" fill={MUTED} opacity="0.5" />
+      {/* footer strip — redes sociales */}
+      <g className={cls('social')} opacity={dim('social')}>
+        <rect
+          x="6"
+          y="104"
+          width="168"
+          height="12"
+          rx="3"
+          fill={fillFor(on('social'), MUTED)}
+          stroke={stroke('social')}
+          strokeWidth={sw('social')}
+        />
+        <circle cx="14" cy="110" r="3" fill={ink('social')} opacity="0.85" />
+        <circle cx="24" cy="110" r="3" fill={ink('social')} opacity="0.65" />
+        <circle cx="34" cy="110" r="3" fill={ink('social')} opacity="0.5" />
+        <rect x="128" y="108.5" width="40" height="3" rx="1.5" fill={ink('social')} opacity="0.45" />
       </g>
     </svg>
   );

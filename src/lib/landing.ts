@@ -15,12 +15,30 @@ export const LANDING_KEYS = {
   history: 'landing_history',
   appearance: 'landing_appearance',
   backgrounds: 'landing_backgrounds',
+  social: 'landing_social',
 } as const;
 
 /** Section key → background image (data-URL) with parallax on the landing.
  *  `null` means "clear this section's background" on PATCH. */
 export type LandingBackgroundSection = 'events' | 'history' | 'authorities' | 'contacts';
 export type LandingBackgrounds = Partial<Record<LandingBackgroundSection, string | null>>;
+
+/** Social networks selectable from the admin; rendered as footer icons. */
+export const SOCIAL_PLATFORMS = {
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  youtube: 'YouTube',
+  tiktok: 'TikTok',
+  x: 'X (Twitter)',
+  whatsapp: 'WhatsApp',
+} as const;
+export type SocialPlatform = keyof typeof SOCIAL_PLATFORMS;
+
+export interface LandingSocial {
+  id: string;
+  platform: SocialPlatform;
+  url: string;
+}
 
 export interface LandingCover {
   image: string | null;
@@ -72,6 +90,7 @@ export interface LandingContent {
   history: string;
   appearance: LandingAppearance;
   backgrounds: LandingBackgrounds;
+  social: LandingSocial[];
 }
 
 export const DEFAULT_APPEARANCE: LandingAppearance = {
@@ -181,5 +200,14 @@ export function readLandingContent(values: Record<string, string>): LandingConte
     history: (values[LANDING_KEYS.history] ?? '').slice(0, 20000),
     appearance,
     backgrounds,
+    social: readList<LandingSocial>(values[LANDING_KEYS.social], 6, (item, index) => ({
+      id: typeof item.id === 'string' && item.id ? item.id : `so-${index}`,
+      platform: String(item.platform ?? '') as SocialPlatform,
+      url: String(item.url ?? '').slice(0, 300),
+    })).filter(
+      (item) =>
+        Object.prototype.hasOwnProperty.call(SOCIAL_PLATFORMS, item.platform) &&
+        /^https?:\/\//.test(item.url)
+    ),
   };
 }

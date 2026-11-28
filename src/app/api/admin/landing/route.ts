@@ -67,6 +67,12 @@ const BackgroundsSchema = z.object({
   contacts: imageField(3_000_000).optional(),
 });
 
+const SocialSchema = z.object({
+  id: z.string().max(40).optional(),
+  platform: z.enum(['instagram', 'facebook', 'youtube', 'tiktok', 'x', 'whatsapp']),
+  url: z.string().url('URL inválida').max(300),
+});
+
 const PatchLandingSchema = z.object({
   url: z.string().url('URL inválida').nullable().optional(),
   cover: CoverSchema.nullable().optional(),
@@ -76,6 +82,7 @@ const PatchLandingSchema = z.object({
   history: z.string().max(20000).optional(),
   appearance: AppearanceSchema.optional(),
   backgrounds: BackgroundsSchema.optional(),
+  social: z.array(SocialSchema).max(6, 'Máximo 6 redes').optional(),
 });
 
 type PatchInput = z.infer<typeof PatchLandingSchema>;
@@ -119,6 +126,12 @@ function buildWrites(data: PatchInput): { key: string; value: string }[] {
   }
   if (data.appearance !== undefined) {
     writes.push({ key: LANDING_KEYS.appearance, value: JSON.stringify(data.appearance) });
+  }
+  if (data.social !== undefined) {
+    writes.push({
+      key: LANDING_KEYS.social,
+      value: JSON.stringify(withIds(data.social, 'so')),
+    });
   }
 
   return writes;
