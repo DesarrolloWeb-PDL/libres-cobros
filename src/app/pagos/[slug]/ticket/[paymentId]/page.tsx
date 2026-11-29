@@ -56,6 +56,7 @@ export default async function TicketPage({ params }: TicketPageProps) {
       slug: true,
       status: true,
       logoUrl: true,
+      logoShape: true,
       primaryColor: true,
     },
   });
@@ -134,6 +135,7 @@ export default async function TicketPage({ params }: TicketPageProps) {
           institution={{
             name: club.name,
             logoUrl: club.logoUrl,
+            logoShape: club.logoShape,
             primaryColor: club.primaryColor,
           }}
           member={payment.member}

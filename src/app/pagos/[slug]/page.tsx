@@ -26,6 +26,7 @@ export default async function ClubPaymentPage({ params, searchParams }: SlugPage
       slug: true,
       status: true,
       logoUrl: true,
+      logoShape: true,
       primaryColor: true,
       secondaryColor: true,
       accentColor: true,
@@ -53,6 +54,7 @@ export default async function ClubPaymentPage({ params, searchParams }: SlugPage
         institutionName={club.name}
         institutionSlug={club.slug}
         institutionLogo={club.logoUrl}
+        institutionLogoShape={club.logoShape}
         primaryColor={club.primaryColor}
       />
 

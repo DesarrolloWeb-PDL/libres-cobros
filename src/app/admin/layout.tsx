@@ -17,6 +17,7 @@ async function getInstitutionData(institutionId: string | null) {
       id: true,
       name: true,
       logoUrl: true,
+      logoShape: true,
       primaryColor: true,
       secondaryColor: true,
       accentColor: true,

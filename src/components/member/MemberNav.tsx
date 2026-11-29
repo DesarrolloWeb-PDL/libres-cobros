@@ -12,6 +12,7 @@ interface MemberNavProps {
   institutionName: string;
   institutionSlug: string;
   institutionLogo?: string | null;
+  institutionLogoShape?: string | null;
   primaryColor?: string;
 }
 
@@ -36,7 +37,7 @@ const navItems = [
   { href: '/soporte', label: 'Ayuda', icon: HelpCircle, absolute: true },
 ];
 
-export function MemberNav({ institutionName, institutionSlug, institutionLogo, primaryColor }: MemberNavProps) {
+export function MemberNav({ institutionName, institutionSlug, institutionLogo, institutionLogoShape, primaryColor }: MemberNavProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -98,7 +99,11 @@ export function MemberNav({ institutionName, institutionSlug, institutionLogo, p
         {/* Logo & Institution Name */}
         <Link href={`/pagos/${institutionSlug}`} className="flex items-center gap-3 group">
           {institutionLogo ? (
-            <div className="size-10 overflow-hidden rounded-lg border border-white/20">
+            <div
+              className={`size-10 overflow-hidden border border-white/20 ${
+                institutionLogoShape === 'round' ? 'rounded-full' : 'rounded-lg'
+              }`}
+            >
               <Image
                 src={institutionLogo}
                 alt={institutionName}

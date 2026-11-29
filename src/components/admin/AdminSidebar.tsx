@@ -55,6 +55,7 @@ interface InstitutionData {
   id: string;
   name: string;
   logoUrl?: string | null;
+  logoShape?: string;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;
@@ -96,7 +97,11 @@ export function AdminSidebar({ institution, themeColor, saasEnabled }: AdminSide
       >
         <Link href="/admin" className="flex items-center gap-2.5">
           {institution?.logoUrl ? (
-            <div className="flex size-8 items-center justify-center rounded-lg overflow-hidden border border-white/20">
+            <div
+              className={`flex size-8 items-center justify-center overflow-hidden border border-white/20 ${
+                institution.logoShape === 'round' ? 'rounded-full' : 'rounded-lg'
+              }`}
+            >
               <Image src={institution.logoUrl} alt={institution.name} width={32} height={32} className="size-full object-cover" />
             </div>
           ) : (
@@ -132,7 +137,11 @@ export function AdminSidebar({ institution, themeColor, saasEnabled }: AdminSide
           <div className="flex h-14 items-center border-b border-white/15 px-4">
             <Link href="/admin" className="flex items-center gap-2.5 group">
               {institution?.logoUrl ? (
-                <div className="flex size-8 items-center justify-center rounded-lg overflow-hidden border border-white/20 group-hover:scale-105 transition-transform duration-200">
+                <div
+                  className={`flex size-8 items-center justify-center overflow-hidden border border-white/20 group-hover:scale-105 transition-transform duration-200 ${
+                    institution.logoShape === 'round' ? 'rounded-full' : 'rounded-lg'
+                  }`}
+                >
                   <Image src={institution.logoUrl} alt={institution.name} width={32} height={32} className="size-full object-cover" />
                 </div>
               ) : (

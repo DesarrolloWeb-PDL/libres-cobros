@@ -37,6 +37,7 @@ export interface InstitutionListItem {
   ivaCondicion?: string;
   // Institution customization fields
   logoUrl?: string | null;
+  logoShape?: string;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;

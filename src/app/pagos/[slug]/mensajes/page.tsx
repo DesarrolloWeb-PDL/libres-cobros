@@ -29,6 +29,7 @@ export default async function MemberInboxPage({ params, searchParams }: MemberIn
       slug: true,
       status: true,
       logoUrl: true,
+      logoShape: true,
       primaryColor: true,
       secondaryColor: true,
       accentColor: true,
@@ -106,6 +107,7 @@ export default async function MemberInboxPage({ params, searchParams }: MemberIn
         institutionName={club.name}
         institutionSlug={club.slug}
         institutionLogo={club.logoUrl}
+        institutionLogoShape={club.logoShape}
         primaryColor={club.primaryColor}
       />
 

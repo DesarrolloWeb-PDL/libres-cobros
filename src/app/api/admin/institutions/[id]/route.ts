@@ -45,6 +45,7 @@ const UpdateInstitutionSchema = z.object({
   cuit: z.string().regex(/^\d{11}$/).nullable().optional(),
   ivaCondicion: IvaCondicionSchema.optional(),
   logoUrl: z.string().url().nullable().optional(),
+  logoShape: z.enum(['square', 'round']).optional(),
   primaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   secondaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
@@ -84,6 +85,7 @@ function serializeInstitution(institution: {
   cuit?: string | null;
   ivaCondicion?: string;
   logoUrl?: string | null;
+  logoShape?: string;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;
@@ -209,6 +211,7 @@ export async function PATCH(
         ...(parsed.data.cuit !== undefined && { cuit: parsed.data.cuit }),
         ...(parsed.data.ivaCondicion && { ivaCondicion: parsed.data.ivaCondicion }),
         ...(parsed.data.logoUrl !== undefined && { logoUrl: parsed.data.logoUrl }),
+        ...(parsed.data.logoShape && { logoShape: parsed.data.logoShape }),
         ...(parsed.data.primaryColor && { primaryColor: parsed.data.primaryColor }),
         ...(parsed.data.secondaryColor && { secondaryColor: parsed.data.secondaryColor }),
         ...(parsed.data.accentColor && { accentColor: parsed.data.accentColor }),

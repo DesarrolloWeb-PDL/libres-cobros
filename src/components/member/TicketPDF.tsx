@@ -48,6 +48,7 @@ export interface TicketPDFProps {
   institution: {
     name: string;
     logoUrl?: string | null;
+    logoShape?: string | null;
     primaryColor?: string | null;
   };
   member: {
@@ -112,7 +113,11 @@ export function TicketPDF({
       {/* Header */}
       <header className="mb-6 flex items-center gap-4 border-b border-gray-200 pb-6">
         {institution.logoUrl ? (
-          <div className="relative size-16 shrink-0 overflow-hidden rounded-lg">
+          <div
+            className={`relative size-16 shrink-0 overflow-hidden ${
+              institution.logoShape === 'round' ? 'rounded-full' : 'rounded-lg'
+            }`}
+          >
             <Image
               src={institution.logoUrl}
               alt={institution.name}

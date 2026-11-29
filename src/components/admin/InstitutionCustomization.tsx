@@ -2,7 +2,7 @@
 
 import { useState, useRef } from 'react';
 import Image from 'next/image';
-import { Upload, Palette, Save, Loader2 } from 'lucide-react';
+import { Upload, Palette, Save, Loader2, Square, Circle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +14,7 @@ interface InstitutionCustomizationProps {
     id: string;
     name: string;
     logoUrl?: string | null;
+    logoShape?: string;
     primaryColor?: string;
     secondaryColor?: string;
     accentColor?: string;
@@ -31,6 +32,9 @@ const colorPresets = [
 
 export function InstitutionCustomization({ club }: InstitutionCustomizationProps) {
   const [logo, setLogo] = useState<string | null>(club.logoUrl || null);
+  const [logoShape, setLogoShape] = useState<'square' | 'round'>(
+    club.logoShape === 'round' ? 'round' : 'square'
+  );
   const [primaryColor, setPrimaryColor] = useState(club.primaryColor || '#7c3aed');
   const [secondaryColor, setSecondaryColor] = useState(club.secondaryColor || '#a78bfa');
   const [accentColor, setAccentColor] = useState(club.accentColor || '#5b21b6');
@@ -78,6 +82,7 @@ export function InstitutionCustomization({ club }: InstitutionCustomizationProps
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           logoUrl: logo,
+          logoShape,
           primaryColor,
           secondaryColor,
           accentColor,
@@ -115,10 +120,22 @@ export function InstitutionCustomization({ club }: InstitutionCustomizationProps
         </CardHeader>
         <CardContent>
           <div className="flex items-start gap-6">
-            {/* Preview */}
-            <div className="flex size-24 items-center justify-center rounded-xl border-2 border-dashed border-border bg-muted/30">
+            {/* Preview — shows the chosen shape at the fixed size */}
+            <div className="flex size-24 items-center justify-center border-2 border-dashed border-border bg-muted/30 p-1">
               {logo ? (
-                <Image src={logo} alt="Logo de la institución" width={96} height={96} className="size-full object-contain p-2" />
+                <div
+                  className={`size-full overflow-hidden ${
+                    logoShape === 'round' ? 'rounded-full' : 'rounded-xl'
+                  }`}
+                >
+                  <Image
+                    src={logo}
+                    alt="Logo de la institución"
+                    width={96}
+                    height={96}
+                    className="size-full object-cover"
+                  />
+                </div>
               ) : (
                 <div className="text-center">
                   <Upload className="mx-auto size-8 text-muted-foreground" />
@@ -151,6 +168,42 @@ export function InstitutionCustomization({ club }: InstitutionCustomizationProps
               <p className="mt-2 text-xs text-muted-foreground">
                 Formatos: JPG, PNG, SVG. Tamaño recomendado: 200x200px
               </p>
+
+              {/* Logo shape — escudos redondos vs logos cuadrados */}
+              <div className="mt-4">
+                <Label className="text-sm font-medium">Forma del logo</Label>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLogoShape('square')}
+                    aria-pressed={logoShape === 'square'}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                      logoShape === 'square'
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border text-muted-foreground hover:bg-muted'
+                    }`}
+                  >
+                    <Square className="size-4" />
+                    Cuadrado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogoShape('round')}
+                    aria-pressed={logoShape === 'round'}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                      logoShape === 'round'
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border text-muted-foreground hover:bg-muted'
+                    }`}
+                  >
+                    <Circle className="size-4" />
+                    Redondo
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Se aplica al tamaño fijo en el panel, la landing y el portal de socios.
+                </p>
+              </div>
             </div>
           </div>
         </CardContent>

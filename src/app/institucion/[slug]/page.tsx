@@ -19,6 +19,7 @@ async function getClub(slug: string) {
       name: true,
       slug: true,
       logoUrl: true,
+      logoShape: true,
       phone: true,
       status: true,
       primaryColor: true,
@@ -72,7 +73,9 @@ export default async function InstitutionLandingPage({ params }: LandingParams) 
           <img
             src={club.logoUrl}
             alt={club.name}
-            className="mx-auto mb-5 size-20 rounded-2xl object-cover shadow-lg"
+            className={`mx-auto mb-5 size-20 object-cover shadow-lg ${
+              club.logoShape === 'round' ? 'rounded-full' : 'rounded-2xl'
+            }`}
           />
         ) : (
           <div

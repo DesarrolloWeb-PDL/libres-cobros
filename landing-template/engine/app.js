@@ -16,13 +16,15 @@
     if (el) el.textContent = value || '';
   }
 
-  function setLogo(id, src, name) {
+  function setLogo(id, src, name, shape) {
     const img = $(id);
     const fallback = $(id.replace('logo', 'fallback'));
     if (src) {
       img.src = src;
       img.alt = name;
       img.hidden = false;
+      // Institution logo shape (square | round): override the variant's radius.
+      img.style.borderRadius = shape === 'round' ? '50%' : '';
       if (fallback) fallback.hidden = true;
     } else if (fallback) {
       fallback.textContent = (name || '?').charAt(0).toUpperCase();
@@ -544,8 +546,8 @@
     setText('footer-watermark', club.siglas || club.slug);
     setText('year', String(new Date().getFullYear()));
 
-    setLogo('brand-logo', club.logoUrl, club.name);
-    setLogo('footer-logo', club.logoUrl, club.name);
+    setLogo('brand-logo', club.logoUrl, club.name, club.logoShape);
+    setLogo('footer-logo', club.logoUrl, club.name, club.logoShape);
 
     // Brand colors from the institution config.
     const root = document.documentElement.style;

@@ -66,6 +66,7 @@ export default async function MemberAccountPage({ params, searchParams }: Member
       slug: true,
       status: true,
       logoUrl: true,
+      logoShape: true,
       primaryColor: true,
       secondaryColor: true,
       accentColor: true,
@@ -158,6 +159,7 @@ export default async function MemberAccountPage({ params, searchParams }: Member
         institutionName={club.name}
         institutionSlug={club.slug}
         institutionLogo={club.logoUrl}
+        institutionLogoShape={club.logoShape}
         primaryColor={club.primaryColor}
       />
 

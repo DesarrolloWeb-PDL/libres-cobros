@@ -65,6 +65,7 @@ export default async function MemberPaymentsPage({
       slug: true,
       status: true,
       logoUrl: true,
+      logoShape: true,
       primaryColor: true,
       secondaryColor: true,
       accentColor: true,
@@ -125,6 +126,7 @@ export default async function MemberPaymentsPage({
         institutionName={club.name}
         institutionSlug={club.slug}
         institutionLogo={club.logoUrl}
+        institutionLogoShape={club.logoShape}
         primaryColor={club.primaryColor}
       />
 
