@@ -102,6 +102,8 @@ const PatchLandingSchema = z.object({
   social: z.array(SocialSchema).max(6, 'Máximo 6 redes').optional(),
   // Full list replace; `null` deletes the key so reads materialize the default.
   sections: z.array(SectionSchema).max(12, 'Máximo 12 secciones').nullable().optional(),
+  // Selected visual template (persisted when picked in the gallery).
+  design: z.enum(['salgueiro', 'editorial', 'impacto']).optional(),
 });
 
 type PatchInput = z.infer<typeof PatchLandingSchema>;
@@ -159,6 +161,9 @@ function buildWrites(data: PatchInput): { key: string; value: string }[] {
       value: JSON.stringify(withIds(social, 'so')),
     });
   }
+  if (data.design !== undefined) {
+    writes.push({ key: LANDING_KEYS.design, value: data.design });
+  }
   if (data.sections !== undefined) {
     writes.push({
       key: LANDING_KEYS.sections,
@@ -182,6 +187,27 @@ async function readContent(institutionId: string) {
   return readLandingContent(values);
 }
 
+/**
+ * Institution admins only manage the landing when the super admin enabled it
+ * for their club (feature gate; super admin always has access).
+ */
+async function landingGate(ctx: { role: string; institutionId: string | null }) {
+  if (ctx.role !== 'ADMIN' || !ctx.institutionId) return null;
+  const club = await prisma.club.findUnique({
+    where: { id: ctx.institutionId },
+    select: { landingEnabled: true },
+  });
+  if (!club?.landingEnabled) {
+    return apiError(
+      'La landing no está habilitada para esta institución',
+      403,
+      'Un super admin debe habilitarla desde Instituciones → Editar institución',
+      'LANDING_DISABLED'
+    );
+  }
+  return null;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const ctx = await requireInstitution(request);
@@ -189,6 +215,9 @@ export async function GET(request: NextRequest) {
     if (!ctx.institutionId) {
       return apiError('Seleccione una institución', 400, 'Se requiere una institución', 'INSTITUTION_REQUIRED');
     }
+
+    const gate = await landingGate(ctx);
+    if (gate) return gate;
 
     const content = await readContent(ctx.institutionId);
     return apiSuccess(content);
@@ -207,6 +236,9 @@ export async function PATCH(request: NextRequest) {
     if (!ctx.institutionId) {
       return apiError('Seleccione una institución', 400, 'Se requiere una institución', 'INSTITUTION_REQUIRED');
     }
+
+    const gate = await landingGate(ctx);
+    if (gate) return gate;
 
     const body = await request.json();
     const parsed = PatchLandingSchema.safeParse(body);

@@ -147,7 +147,7 @@ function ImageField({
   );
 }
 
-export function LandingEditor() {
+export function LandingEditor({ slug }: { slug?: string | null }) {
   const [content, setContent] = useState<LandingContent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -245,48 +245,66 @@ export function LandingEditor() {
 
   return (
     <div className="space-y-6">
-      {/* Galería de diseños de plantilla (informativa) */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Diseños de landing</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Las plantillas disponibles para crear landings. Todas muestran el mismo contenido que
-            cargás acá — solo cambia el diseño, y se elige al crear cada landing.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-4 sm:grid-cols-3">
-            {LANDING_DESIGNS.map((design) => (
-              <a
-                key={design.slug}
-                href={`/disenos/${design.slug}/index.html`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group rounded-xl border border-border overflow-hidden transition-colors hover:border-primary"
-              >
-                <div className="relative aspect-[16/10] overflow-hidden bg-muted">
-                  <Image
-                    src={design.cover}
-                    alt={`Diseño ${design.name}`}
-                    fill
-                    sizes="(max-width: 640px) 100vw, 33vw"
-                    className="object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
-                  />
-                </div>
-                <div className="p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-sm">{design.name}</p>
-                    <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
-                      Ver en vivo ↗
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{design.description}</p>
-                </div>
-              </a>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      {/* Galería de diseños de plantilla: previews with the ACTIVE institution's content */}
+      {slug ? (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Diseños de landing</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Las plantillas disponibles para crear landings, viendo el contenido de{' '}
+              <span className="font-medium text-foreground">{slug}</span>. Al elegir una, queda
+              seleccionada para esta institución.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {LANDING_DESIGNS.map((design) => {
+                const selected = content.design === design.slug;
+                return (
+                  <a
+                    key={design.slug}
+                    href={`/disenos/${design.slug}/index.html?slug=${encodeURIComponent(slug)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      if (!selected) {
+                        void saveSection('design', { design: design.slug });
+                      }
+                    }}
+                    className={`group overflow-hidden rounded-xl border transition-colors ${
+                      selected ? 'border-primary ring-1 ring-primary/40' : 'border-border hover:border-primary'
+                    }`}
+                  >
+                    <div className="relative aspect-[16/10] overflow-hidden bg-muted">
+                      <Image
+                        src={design.cover}
+                        alt={`Diseño ${design.name}`}
+                        fill
+                        sizes="(max-width: 640px) 100vw, 33vw"
+                        className="object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
+                      />
+                      {selected && (
+                        <span className="absolute left-2 top-2 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                          Seleccionado ✓
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold">{design.name}</p>
+                        <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                          Ver en vivo ↗
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">{design.description}</p>
+                    </div>
+                  </a>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* URL de la landing (spec S4) */}
       <SectionCard
@@ -314,7 +332,7 @@ export function LandingEditor() {
         zone="hero"
         description="Publicidad de eventos: imagen de fondo, titular, bajada y botón."
         saving={saving === 'cover'}
-        onSave={() => saveSection('cover', { cover: content.cover })}
+        onSave={() => saveSection('cover', { cover: content.cover, appearance: content.appearance })}
       >
         <ImageField
           label="Imagen de portada"
@@ -332,6 +350,26 @@ export function LandingEditor() {
             })
           }
         />
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            className="size-4 rounded border-gray-300"
+            checked={content.appearance.heroStyle === 'image'}
+            onChange={(e) =>
+              patch({
+                appearance: {
+                  ...content.appearance,
+                  heroStyle: e.target.checked ? 'image' : 'overlay',
+                },
+              })
+            }
+          />
+          Solo imagen: sin ningún texto encima de la foto
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Con esta opción activa la portada muestra únicamente la imagen de fondo: el titular,
+          la bajada y el botón quedan ocultos hasta que la desactives.
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <Label className="text-sm font-medium">Titular</Label>

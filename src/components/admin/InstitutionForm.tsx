@@ -33,6 +33,7 @@ export function InstitutionForm({ club }: InstitutionFormProps) {
     (club.ivaCondicion as 'CF' | 'MONO' | 'RI' | 'EXENTO') ?? 'CF'
   );
   const [bgColor, setBgColor] = useState<string>(club.bgColor ?? '#f8fafc');
+  const [landingEnabled, setLandingEnabled] = useState<boolean>(club.landingEnabled ?? false);
   const [feeGenerationStart, setFeeGenerationStart] = useState(
     club.feeGenerationStart ?? ''
   );
@@ -54,6 +55,7 @@ export function InstitutionForm({ club }: InstitutionFormProps) {
           cuit: cuit.trim() || null,
           ivaCondicion,
           bgColor,
+          landingEnabled,
           feeGenerationStart: feeGenerationStart || null,
         }),
       });
@@ -297,6 +299,22 @@ export function InstitutionForm({ club }: InstitutionFormProps) {
               Color de fondo que se aplica al panel de administración de esta institución.
             </p>
           </div>
+        </div>
+
+        <div className="border-t pt-4">
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-4 rounded border-gray-300"
+              checked={landingEnabled}
+              onChange={(e) => setLandingEnabled(e.target.checked)}
+            />
+            Habilitar la landing de esta institución
+          </label>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Mientras esté deshabilitada, el administrador de la institución no ve ni puede editar
+            Panel → Landing. El super admin siempre tiene acceso.
+          </p>
         </div>
 
         <div className="flex gap-3 pt-4">

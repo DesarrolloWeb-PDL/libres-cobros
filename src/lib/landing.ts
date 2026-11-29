@@ -17,7 +17,12 @@ export const LANDING_KEYS = {
   backgrounds: 'landing_backgrounds',
   social: 'landing_social',
   sections: 'landing_sections',
+  design: 'landing_design',
 } as const;
+
+/** Visual template chosen for this institution's landing. */
+export const LANDING_DESIGN_SLUGS = ['salgueiro', 'editorial', 'impacto'] as const;
+export type LandingDesign = (typeof LANDING_DESIGN_SLUGS)[number];
 
 /** Section key → background image (data-URL) with parallax on the landing.
  *  `null` means "clear this section's background" on PATCH. */
@@ -156,6 +161,7 @@ export interface LandingContent {
   backgrounds: LandingBackgrounds;
   social: LandingSocial[];
   sections: LandingSectionItem[];
+  design: LandingDesign;
 }
 
 export const DEFAULT_APPEARANCE: LandingAppearance = {
@@ -343,5 +349,10 @@ export function readLandingContent(values: Record<string, string>): LandingConte
         /^https?:\/\//.test(item.url)
     ),
     sections: readSections(values[LANDING_KEYS.sections], appearance),
+    design: (LANDING_DESIGN_SLUGS as readonly string[]).includes(
+      (values[LANDING_KEYS.design] ?? '') as string
+    )
+      ? (values[LANDING_KEYS.design] as LandingDesign)
+      : 'salgueiro',
   };
 }

@@ -29,6 +29,7 @@ model Club {
   // Club customization
   logoUrl         String?
   logoShape       String              @default("square") // square | round
+  landingEnabled  Boolean             @default(false) // super admin gates the landing feature
   primaryColor    String              @default("#7c3aed")
   secondaryColor  String              @default("#a78bfa")
   accentColor     String              @default("#5b21b6")

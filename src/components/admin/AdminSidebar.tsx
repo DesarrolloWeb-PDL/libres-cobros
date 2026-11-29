@@ -48,7 +48,7 @@ const navItems = [
   { href: '/admin/suscripcion', label: 'Mi suscripción', icon: Wallet, roles: ['ADMIN'] as const },
   { href: '/admin/configuracion', label: 'Configuración', icon: Settings, roles: ['SUPER_ADMIN', 'ADMIN'] as const },
   { href: '/admin/apariencia', label: 'Apariencia', icon: Palette, roles: ['SUPER_ADMIN', 'ADMIN'] as const },
-  { href: '/admin/landing', label: 'Landing', icon: Globe, roles: ['SUPER_ADMIN', 'ADMIN'] as const },
+  { href: '/admin/landing', label: 'Landing', icon: Globe, roles: ['SUPER_ADMIN', 'ADMIN'] as const, flag: 'landing' as const },
 ];
 
 interface InstitutionData {
@@ -56,6 +56,7 @@ interface InstitutionData {
   name: string;
   logoUrl?: string | null;
   logoShape?: string;
+  landingEnabled?: boolean;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;
@@ -79,7 +80,9 @@ export function AdminSidebar({ institution, themeColor, saasEnabled }: AdminSide
     ? navItems.filter(
         (item) =>
           item.roles.some((r) => r === userRole) &&
-          (!item.flag || (item.flag === 'saas' && saasEnabled))
+          (!item.flag ||
+            (item.flag === 'saas' && saasEnabled) ||
+            (item.flag === 'landing' && (isSuperAdmin || institution?.landingEnabled === true)))
       )
     : [];
 

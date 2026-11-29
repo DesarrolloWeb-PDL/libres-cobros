@@ -38,6 +38,7 @@ export interface InstitutionListItem {
   // Institution customization fields
   logoUrl?: string | null;
   logoShape?: string;
+  landingEnabled?: boolean;
   primaryColor?: string;
   secondaryColor?: string;
   accentColor?: string;
