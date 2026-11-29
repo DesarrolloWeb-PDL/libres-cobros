@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cargando…</title>
+  <meta name="description" id="meta-description" content="">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#inicio">
+        <img id="brand-logo" alt="" hidden>
+        <span id="brand-fallback" class="brand-fallback" hidden></span>
+        <span id="brand-name" class="brand-name"></span>
+      </a>
+
+      <nav class="nav" id="nav" aria-label="Menú principal">
+        <a href="#inicio">Inicio</a>
+        <a href="#eventos" data-nav-section="events">Eventos</a>
+        <a href="#historia" data-nav-section="history">Historia</a>
+        <a href="#autoridades" data-nav-section="authorities">Autoridades</a>
+        <a href="#contacto" data-nav-section="contacts">Contacto</a>
+      </nav>
+
+      <a id="header-cta" class="btn btn-primary header-cta" href="#" target="_blank" rel="noopener" hidden>
+        Portal de socios
+      </a>
+
+      <button id="menu-toggle" class="menu-toggle" type="button" aria-label="Abrir menú" aria-expanded="false">
+        ☰
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero: oversized headline anchored bottom-left, ticker as an uppercase
+         band at the top of the hero (below the fixed header). -->
+    <section id="inicio" class="hero">
+      <div class="hero-bg" id="hero-bg" aria-hidden="true"></div>
+      <div class="hero-overlay" id="hero-overlay" aria-hidden="true"></div>
+      <div class="container hero-content">
+        <p class="hero-kicker" id="hero-kicker" hidden></p>
+        <h1 id="hero-title"></h1>
+        <p class="hero-subtitle" id="hero-subtitle" hidden></p>
+        <a id="hero-cta" class="btn btn-primary btn-lg" href="#" target="_blank" rel="noopener" hidden></a>
+      </div>
+
+      <!-- News ticker: rotating headlines injected by the shared engine -->
+      <div class="hero-ticker" id="hero-ticker" hidden>
+        <span class="ticker-tag">Ahora</span>
+        <a class="ticker-item" id="ticker-item" href="#"></a>
+      </div>
+    </section>
+
+    <!-- Events / posters (spec S1, S3) — full-bleed brand color block -->
+    <section id="eventos" class="section" data-section="events" hidden>
+      <div class="container">
+        <header class="section-head">
+          <p class="kicker">Próximos</p>
+          <h2>Eventos</h2>
+        </header>
+        <div class="events-grid" id="events-grid"></div>
+      </div>
+    </section>
+
+    <!-- History (spec S1) — wide single column on an inset surface card -->
+    <section id="historia" class="section section-alt" data-section="history" hidden>
+      <div class="container">
+        <header class="section-head">
+          <p class="kicker">Nuestra</p>
+          <h2>Historia</h2>
+        </header>
+        <div class="prose" id="history-body"></div>
+      </div>
+    </section>
+
+    <!-- Authorities (spec S1) — dark cards with brand-color avatar rings -->
+    <section id="autoridades" class="section" data-section="authorities" hidden>
+      <div class="container">
+        <header class="section-head">
+          <p class="kicker">Conocé</p>
+          <h2>Autoridades</h2>
+        </header>
+        <div class="team-grid" id="team-grid"></div>
+      </div>
+    </section>
+
+    <!-- Contacts by area (spec S1) — two-column split inside a surface card -->
+    <section id="contacto" class="section section-alt" data-section="contacts" hidden>
+      <div class="container">
+        <header class="section-head">
+          <p class="kicker">Hablanos</p>
+          <h2>Contacto</h2>
+        </header>
+        <div class="contacts-grid" id="contacts-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-watermark" id="footer-watermark" aria-hidden="true"></div>
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img id="footer-logo" alt="" hidden>
+        <span id="footer-fallback" class="brand-fallback" hidden></span>
+        <div>
+          <p id="footer-name" class="footer-name"></p>
+          <p class="footer-tag">Sistema de cobros para clubes e instituciones</p>
+          <div class="footer-social" id="footer-social" hidden></div>
+        </div>
+      </div>
+
+      <nav class="footer-links" aria-label="Enlaces del pie">
+        <a href="#inicio">Inicio</a>
+        <a href="#eventos" data-nav-section="events">Eventos</a>
+        <a href="#contacto" data-nav-section="contacts">Contacto</a>
+      </nav>
+
+      <div class="footer-ctas">
+        <a id="footer-portal" class="btn btn-primary" href="#" target="_blank" rel="noopener">Portal de socios</a>
+        <a id="footer-admin" class="btn btn-ghost" href="#" target="_blank" rel="noopener">Administración</a>
+        <a id="footer-app" class="footer-app" href="#" target="_blank" rel="noopener">Hecho con Libres Cobros ↗</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <div class="container footer-bottom-inner">
+        <span>© <span id="year"></span> <span id="footer-legal"></span></span>
+        <a class="footer-dev" href="https://desarrolloweb-pdl.dev" target="_blank" rel="noopener noreferrer">
+          <span class="footer-dev-logo" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor">
+              <rect x="4" y="4" width="11" height="11" rx="2" opacity="1"/>
+              <rect x="17" y="4" width="11" height="11" rx="2" opacity="0.7"/>
+              <rect x="4" y="17" width="11" height="11" rx="2" opacity="0.5"/>
+              <rect x="17" y="17" width="11" height="11" rx="2" opacity="0.3"/>
+            </svg>
+          </span>
+          DesarrolloWeb-pdl
+        </a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="load-error" class="load-error" hidden>
+    <p>No se pudo cargar el contenido de la landing.</p>
+    <button type="button" id="retry">Reintentar</button>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

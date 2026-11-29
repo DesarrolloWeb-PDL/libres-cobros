@@ -1,0 +1,1006 @@
+/* Editorial variant — light, classic, elegant.
+   Fraunces (serif display) + Inter (body). Paper/ink palette; the engine's
+   brand colors (--primary / --secondary / --accent) are consumed as accents:
+   kickers, counters, labels, buttons, hover states. */
+
+:root {
+  --primary: #16a34a;
+  --secondary: #4ade80;
+  --accent: #15803d;
+
+  --paper: #faf8f5;
+  --paper-alt: #f1ede6;
+  --surface: #ffffff;
+  --ink: #1f1d1a;
+  --ink-soft: rgba(31, 29, 26, 0.74);
+  /* 0.66 alpha keeps small-caps labels at ~5.2:1 contrast on paper. */
+  --muted: rgba(31, 29, 26, 0.66);
+  --hairline: rgba(31, 29, 26, 0.14);
+  --hairline-strong: rgba(31, 29, 26, 0.3);
+  --wm-ink: rgba(31, 29, 26, 0.05);
+  --wm-stroke: rgba(31, 29, 26, 0.1);
+  /* Accent used for TEXT (labels, counters, hovers); equals --primary on paper
+     and gets brightened on dark so small caps keep >= 4.5:1 contrast. */
+  --accent-text: var(--primary);
+  --shadow: 0 26px 50px -30px rgba(31, 29, 26, 0.5);
+  --radius: 20px;
+  --header-h: 70px;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+}
+
+/* The engine flips this attribute when the institution asks for dark mode. */
+html[data-theme='dark'] {
+  --paper: #1c1a17;
+  --paper-alt: #24211d;
+  --surface: #262320;
+  --ink: #f4f1ea;
+  --ink-soft: rgba(244, 241, 234, 0.78);
+  --muted: rgba(244, 241, 234, 0.58);
+  --hairline: rgba(244, 241, 234, 0.16);
+  --hairline-strong: rgba(244, 241, 234, 0.32);
+  --wm-ink: rgba(244, 241, 234, 0.06);
+  --wm-stroke: rgba(244, 241, 234, 0.12);
+  --accent-text: color-mix(in srgb, var(--primary) 65%, #fff);
+  --shadow: 0 26px 50px -30px rgba(0, 0, 0, 0.7);
+}
+
+* { box-sizing: border-box; }
+
+/* The hidden attribute must always win over any CSS display. */
+[hidden] { display: none !important; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  background: var(--paper);
+  color: var(--ink);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+img { max-width: 100%; display: block; }
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.container {
+  width: min(1120px, calc(100% - 40px));
+  margin-inline: auto;
+}
+
+.container.narrow { width: min(760px, calc(100% - 40px)); }
+
+/* ---------- Buttons: quiet, letter-spaced, editorial ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 24px;
+  border-radius: 3px;
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.25s ease, color 0.25s ease,
+    border-color 0.25s ease, filter 0.25s ease, transform 0.25s ease;
+}
+
+.btn:hover { transform: translateY(-1px); }
+
+.btn-primary {
+  background: var(--primary);
+  color: #fff;
+}
+
+.btn-primary:hover { filter: brightness(0.93); }
+
+.btn-ghost {
+  background: transparent;
+  border-color: var(--hairline-strong);
+  color: var(--ink);
+}
+
+.btn-ghost:hover { border-color: var(--ink); }
+
+.btn-lg { padding: 16px 30px; font-size: 14px; }
+
+/* ---------- Header: paper bar with a hairline, always readable ---------- */
+.site-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--hairline);
+  transition: background-color 0.3s ease, box-shadow 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.site-header.scrolled {
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  box-shadow: 0 14px 30px -26px rgba(31, 29, 26, 0.6);
+}
+
+.header-inner {
+  height: var(--header-h);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  transition: height 0.3s ease;
+}
+
+.site-header.scrolled .header-inner { height: 58px; }
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.brand img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.brand-fallback {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 18px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--primary), var(--accent));
+}
+
+.brand-name {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.nav a {
+  padding: 8px 12px;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  border-bottom: 1px solid transparent;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.nav a:hover {
+  color: var(--accent-text);
+  border-bottom-color: var(--accent-text);
+}
+
+.header-cta { flex-shrink: 0; }
+
+.menu-toggle {
+  display: none;
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  font-size: 20px;
+  line-height: 1;
+  padding: 8px 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+/* ---------- Hero: split layout, content left / framed photo right ---------- */
+.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: min(90vh, 880px);
+  overflow: hidden;
+  background: var(--paper);
+  padding: calc(var(--header-h) + 52px) 0 112px;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+
+.hero-content { position: relative; z-index: 1; }
+
+.hero-kicker {
+  margin: 0 0 18px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.hero h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(40px, 5.6vw, 74px);
+  line-height: 1.04;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  max-width: 16ch;
+  text-wrap: balance;
+}
+
+.hero-subtitle {
+  margin: 22px 0 0;
+  font-size: clamp(16px, 1.7vw, 19px);
+  line-height: 1.65;
+  color: var(--ink-soft);
+  max-width: 46ch;
+}
+
+.hero .btn { margin-top: 32px; }
+
+/* Framed photo block: rounded corners, hairline frame, soft shadow.
+   The engine moves #hero-bg with a ±60px parallax, so it is oversized. */
+.hero-figure {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow);
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--primary) 18%, var(--paper-alt)),
+    var(--paper-alt)
+  );
+}
+
+.hero-bg {
+  position: absolute;
+  inset: -70px;
+  background-size: cover;
+  background-position: center;
+  will-change: transform;
+}
+
+.hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(31, 29, 26, 0) 55%,
+    rgba(31, 29, 26, 0.22) 100%
+  );
+}
+
+/* No cover photo: the brand wash on the figure carries the color. */
+body[data-hero-image='false'] .hero-bg { display: none; }
+
+body[data-hero-style='brand'] .hero-bg { display: none; }
+
+body[data-hero-style='brand'] .hero-overlay {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 55%, transparent),
+    color-mix(in srgb, var(--secondary) 35%, transparent)
+  );
+}
+
+/* ---------- Ticker: thin strip along the hero's bottom edge ---------- */
+.hero-ticker {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 11px max(20px, calc((100% - 1120px) / 2));
+  background: var(--paper-alt);
+  border-top: 1px solid var(--hairline);
+  font-size: 14px;
+}
+
+.ticker-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--primary);
+  padding: 4px 10px;
+  border-radius: 2px;
+}
+
+.ticker-item {
+  min-width: 0;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.4s ease;
+}
+
+.ticker-item:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ticker-item.plain { cursor: default; }
+.ticker-item.fading { opacity: 0; }
+
+.ticker-date {
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-right: 8px;
+}
+
+/* ---------- Sections: paper tones, counters, italic watermark ---------- */
+main { counter-reset: section; }
+
+.section {
+  position: relative;
+  overflow: hidden;
+  padding: 88px 0;
+  background: var(--paper);
+  counter-increment: section;
+}
+
+.section-alt { background: var(--paper-alt); }
+
+/* The fixed header must not cover anchored sections. */
+section[id] { scroll-margin-top: calc(var(--header-h) + 12px); }
+
+/* Content always sits above the watermark and any cover image. */
+.section > .container {
+  position: relative;
+  z-index: 1;
+}
+
+/* Watermark: light serif italic with an outline stroke, behind content. */
+.section-name {
+  position: absolute;
+  top: 18px;
+  z-index: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(72px, 12vw, 168px);
+  line-height: 1;
+  color: var(--wm-ink);
+  -webkit-text-stroke: 1px var(--wm-stroke);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.section:nth-of-type(odd) .section-name { right: -6px; }
+.section:nth-of-type(even) .section-name { left: -6px; }
+
+.section-head {
+  margin-bottom: 42px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* Magazine-style counter: "01 —" ahead of the kicker (pure CSS counters). */
+.section-head::before {
+  content: counter(section, decimal-leading-zero) " —";
+  display: inline-block;
+  margin-right: 14px;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.kicker {
+  display: inline-block;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.section-head h2 {
+  display: block;
+  margin: 16px 0 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(32px, 4.6vw, 58px);
+  line-height: 1.06;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+/* ---------- Eventos: editorial list rows (date left, title right) ---------- */
+.events-grid {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+
+.event-card {
+  display: grid;
+  grid-template-columns: 132px minmax(140px, 200px) minmax(0, 1fr);
+  gap: 6px 32px;
+  align-items: center;
+  padding: 22px 6px;
+  border-bottom: 1px solid var(--hairline);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.25s ease;
+}
+
+a.event-card:hover {
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+}
+
+/* The engine nests date/title/link inside .event-body; flatten it into the
+   row grid so the date really is a left-hand column. */
+.event-body { display: contents; }
+
+.event-media {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--primary) 8%, var(--paper-alt));
+}
+
+.event-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.event-media-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 34px;
+  color: color-mix(in srgb, var(--primary) 60%, var(--ink));
+}
+
+.event-date {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.event-body h3 {
+  grid-column: 3;
+  grid-row: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(20px, 2.4vw, 26px);
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.event-more {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: start;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: color 0.2s ease;
+}
+
+a.event-card:hover .event-more { color: var(--accent-text); }
+
+/* Rows without a date keep the same grid, so all titles stay aligned in the
+   right-hand column; the date column is simply empty. */
+
+/* ---------- Historia: two columns + drop cap ---------- */
+.prose p {
+  font-size: 17px;
+  line-height: 1.75;
+  color: var(--ink-soft);
+  margin: 0 0 18px;
+}
+
+.prose p:last-child { margin-bottom: 0; }
+
+#history-body { column-count: 2; column-gap: 48px; }
+
+#history-body > p:first-child::first-letter {
+  float: left;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 4.4em;
+  line-height: 0.8;
+  padding: 8px 12px 0 0;
+  color: var(--ink);
+}
+
+/* ---------- Autoridades: typographic roster, no photo cards ---------- */
+.team-grid {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+
+.team-card {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 6px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.team-avatar { display: none; }
+
+.team-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(22px, 2.6vw, 30px);
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.team-card p {
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant: small-caps;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-align: right;
+}
+
+/* ---------- Contacto: plain columns, small-caps labels ---------- */
+.contacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 30px 44px;
+}
+
+.contact-card {
+  padding-top: 22px;
+  border-top: 1px solid var(--hairline);
+}
+
+.contact-area {
+  margin: 0 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.contact-phone {
+  display: block;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 1.2;
+  text-decoration: none;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.contact-phone:hover { color: var(--accent-text); }
+
+.contact-email {
+  display: block;
+  font-size: 15px;
+  color: var(--ink-soft);
+  text-decoration: none;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.contact-email:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.contact-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---------- Footer: centered, serif club name, paper tone ---------- */
+.site-footer {
+  position: relative;
+  overflow: hidden;
+  background: var(--paper-alt);
+  border-top: 1px solid var(--hairline);
+  padding-top: 64px;
+  color: var(--ink);
+}
+
+.footer-watermark {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: -34px;
+  z-index: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(80px, 16vw, 220px);
+  line-height: 0.8;
+  color: var(--wm-ink);
+  -webkit-text-stroke: 1px var(--wm-stroke);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.footer-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 28px;
+  padding-bottom: 40px;
+}
+
+.footer-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.footer-brand img {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.footer-brand .brand-fallback {
+  width: 56px;
+  height: 56px;
+  font-size: 22px;
+}
+
+.footer-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(26px, 4vw, 42px);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.footer-tag {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 30px;
+}
+
+.footer-links a {
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.footer-links a:hover {
+  color: var(--accent-text);
+  border-bottom-color: var(--accent-text);
+}
+
+.footer-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+}
+
+.footer-app {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.footer-app:hover { color: var(--accent-text); }
+
+.footer-bottom {
+  position: relative;
+  z-index: 1;
+  border-top: 1px solid var(--hairline);
+  padding: 18px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.footer-bottom-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  text-align: center;
+}
+
+.footer-dev {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.footer-dev:hover { color: var(--accent-text); }
+
+.footer-dev-logo {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+}
+
+.footer-dev-logo svg { width: 100%; height: 100%; display: block; }
+
+/* ---------- Social icons injected into #footer-social ---------- */
+.footer-social {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.footer-social a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  color: var(--ink);
+  transition: transform 0.25s ease, background-color 0.25s ease,
+    border-color 0.25s ease, color 0.25s ease;
+}
+
+.footer-social a:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
+.footer-social svg { width: 18px; height: 18px; }
+
+/* ---------- Section covers injected by the engine (parallax) ---------- */
+.section.has-cover { position: relative; overflow: hidden; }
+
+.cover-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -70px;
+  bottom: -70px;
+  background-size: cover;
+  background-position: center;
+  z-index: 0;
+  will-change: transform;
+}
+
+/* Paper wash so ink text stays legible over any cover photo. */
+.cover-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--paper) 84%, transparent);
+}
+
+.section.has-cover > .container {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Reveal on scroll (nothing stays hidden without JS) ---------- */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.7s cubic-bezier(0.22, 0.61, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.reveal.in {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none;
+  }
+
+  .hero-bg,
+  .cover-layer {
+    transform: none !important;
+  }
+}
+
+/* ---------- Load error ---------- */
+.load-error {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  z-index: 100;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  padding: 14px 18px;
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+
+.load-error p { margin: 0 0 8px; }
+
+.load-error button {
+  background: var(--ink);
+  color: #fff;
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 16px;
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.load-error button:hover { background: var(--primary); }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 960px) {
+  .hero {
+    min-height: 0;
+    padding: calc(var(--header-h) + 40px) 0 104px;
+  }
+
+  .hero-grid {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+
+  .hero-figure { aspect-ratio: 16 / 11; }
+
+  #history-body { column-count: 1; }
+}
+
+@media (max-width: 860px) {
+  .menu-toggle { display: block; }
+  .header-cta { display: none; }
+
+  .nav {
+    position: absolute;
+    top: var(--header-h);
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 14px 20px 20px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--hairline);
+    box-shadow: var(--shadow);
+    display: none;
+  }
+
+  .nav.open { display: flex; }
+
+  .nav a {
+    padding: 12px 6px;
+    font-size: 16px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .section { padding: 64px 0; }
+
+  /* Event rows: thumbnail left, stacked text right. */
+  .event-card {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 4px 20px;
+    align-items: start;
+  }
+
+  .event-media { grid-column: 1; grid-row: 1 / span 3; }
+  .event-date { grid-column: 2; grid-row: 1; }
+  .event-body h3 { grid-column: 2; grid-row: 2; }
+  .event-more { grid-column: 2; grid-row: 3; margin-top: 4px; }
+
+  .event-card:not(:has(.event-date)) { grid-template-columns: 96px minmax(0, 1fr); }
+  .event-card:not(:has(.event-date)) .event-media { grid-row: 1 / span 2; }
+  .event-card:not(:has(.event-date)) h3 { grid-column: 2; grid-row: 1; }
+  .event-card:not(:has(.event-date)) .event-more { grid-column: 2; grid-row: 2; }
+
+  .team-card {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px 16px;
+  }
+
+  .team-card p { text-align: left; }
+}
