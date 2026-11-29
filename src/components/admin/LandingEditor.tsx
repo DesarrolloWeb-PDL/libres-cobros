@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Image from 'next/image';
 import { ArrowDown, ArrowUp, Eye, EyeOff, Image as ImageIcon, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,6 +21,29 @@ import { LandingWireframe, type WireZone } from '@/components/admin/LandingWiref
 
 const COVER_MAX_BYTES = 2 * 1024 * 1024;
 const FLYER_MAX_BYTES = 1024 * 1024;
+
+// Available landing templates (mirrors landing-template/variants/*).
+// Each one renders the SAME content from this panel — only the design differs.
+const LANDING_DESIGNS = [
+  {
+    slug: 'salgueiro',
+    name: 'Salgueiro',
+    cover: '/disenos/salgueiro.jpg',
+    description: 'Enérgico y deportivo: portada a pantalla completa, titulares enormes y carteles con parallax.',
+  },
+  {
+    slug: 'editorial',
+    name: 'Editorial',
+    cover: '/disenos/editorial.jpg',
+    description: 'Clásico y elegante: serif sobrio sobre papel, eventos en lista y historia a dos columnas.',
+  },
+  {
+    slug: 'impacto',
+    name: 'Impacto',
+    cover: '/disenos/impacto.jpg',
+    description: 'Moderno y oscuro: bloques en el color del club, tarjetas numeradas y títulos con contorno.',
+  },
+] as const;
 
 function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -221,6 +245,49 @@ export function LandingEditor() {
 
   return (
     <div className="space-y-6">
+      {/* Galería de diseños de plantilla (informativa) */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Diseños de landing</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Las plantillas disponibles para crear landings. Todas muestran el mismo contenido que
+            cargás acá — solo cambia el diseño, y se elige al crear cada landing.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {LANDING_DESIGNS.map((design) => (
+              <a
+                key={design.slug}
+                href={`/disenos/${design.slug}/index.html`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group rounded-xl border border-border overflow-hidden transition-colors hover:border-primary"
+              >
+                <div className="relative aspect-[16/10] overflow-hidden bg-muted">
+                  <Image
+                    src={design.cover}
+                    alt={`Diseño ${design.name}`}
+                    fill
+                    sizes="(max-width: 640px) 100vw, 33vw"
+                    className="object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
+                  />
+                </div>
+                <div className="p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-sm">{design.name}</p>
+                    <span className="text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                      Ver en vivo ↗
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">{design.description}</p>
+                </div>
+              </a>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
       {/* URL de la landing (spec S4) */}
       <SectionCard
         title="URL del sitio web"

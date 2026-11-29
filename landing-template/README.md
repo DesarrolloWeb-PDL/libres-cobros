@@ -39,6 +39,11 @@ any variant works with any institution's content and colors.
   verify, commit, then propagate to every existing landing copy
   (`index.html`, `styles.css`, `app.js` are identical across landings using the
   same variant; only `config.js` differs — one per institution).
+- **Demo copies for the admin gallery** live in `libres-cobros/public/disenos/<variant>/`
+  (index.html, styles.css, app.js + a same-origin `config.js`). After changing a
+  variant or the engine, re-copy those files there too — they power the
+  "Diseños de landing" card in `Panel → Landing` and the `/disenos/<variant>/index.html`
+  live previews (same-origin API, demo content of `club-zum-zum`).
 - `config.js` is intentionally NOT shared: it carries the institution slug.
 - Keep files BOM-less UTF-8. Never round-trip these files through PowerShell
   `Get-Content`/`Set-Content` (it corrupts UTF-8).
