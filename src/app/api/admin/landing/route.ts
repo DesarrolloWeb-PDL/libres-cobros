@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db';
 import { apiError, apiSuccess, apiDbError } from '@/lib/api-response';
 import { requireInstitution, AuthError } from '@/lib/access';
 import { getInstitutionSiteConfigValues } from '@/lib/site-config';
-import { LANDING_KEYS, readLandingContent } from '@/lib/landing';
+import { LANDING_KEYS, readLandingContent, buildSocialUrl, userFromUrl, type SocialPlatform } from '@/lib/landing';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,11 +67,18 @@ const BackgroundsSchema = z.object({
   contacts: imageField(3_000_000).optional(),
 });
 
-const SocialSchema = z.object({
-  id: z.string().max(40).optional(),
-  platform: z.enum(['instagram', 'facebook', 'youtube', 'tiktok', 'x', 'whatsapp']),
-  url: z.string().url('URL inválida').max(300),
-});
+const SocialSchema = z
+  .object({
+    id: z.string().max(40).optional(),
+    platform: z.enum(['instagram', 'facebook', 'youtube', 'tiktok', 'x', 'whatsapp']),
+    /** Handle typed by the admin; the canonical URL is derived from it. */
+    user: z.string().max(80).optional(),
+    /** Full URL kept for legacy rows; optional when `user` is provided. */
+    url: z.string().url('URL inválida').max(300).optional(),
+  })
+  .refine((item) => Boolean(item.user?.trim()) || Boolean(item.url), {
+    message: 'Completá el usuario de la red social',
+  });
 
 const SectionSchema = z.object({
   id: z.string().max(40).optional(),
@@ -139,9 +146,16 @@ function buildWrites(data: PatchInput): { key: string; value: string }[] {
     writes.push({ key: LANDING_KEYS.appearance, value: JSON.stringify(data.appearance) });
   }
   if (data.social !== undefined) {
+    // The admin types a handle: derive the canonical URL from it. Legacy rows
+    // carrying only a URL keep working (the handle is recovered from it).
+    const social = data.social.map((item) => {
+      const user = (item.user ?? '').trim() || userFromUrl(item.platform as SocialPlatform, item.url ?? '');
+      const url = user ? buildSocialUrl(item.platform as SocialPlatform, user) : item.url ?? '';
+      return { ...item, user, url };
+    });
     writes.push({
       key: LANDING_KEYS.social,
-      value: JSON.stringify(withIds(data.social, 'so')),
+      value: JSON.stringify(withIds(social, 'so')),
     });
   }
   if (data.sections !== undefined) {

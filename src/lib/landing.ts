@@ -38,7 +38,43 @@ export type SocialPlatform = keyof typeof SOCIAL_PLATFORMS;
 export interface LandingSocial {
   id: string;
   platform: SocialPlatform;
+  /** Raw handle/username typed by the admin (the URL is derived from it). */
+  user: string;
   url: string;
+}
+
+/** Builds the canonical profile URL for a platform from a username/phone. */
+export function buildSocialUrl(platform: SocialPlatform, user: string): string {
+  const u = user.trim().replace(/^@/, '');
+  switch (platform) {
+    case 'instagram':
+      return `https://www.instagram.com/${encodeURIComponent(u)}`;
+    case 'facebook':
+      return `https://www.facebook.com/${encodeURIComponent(u)}`;
+    case 'youtube':
+      return `https://www.youtube.com/@${encodeURIComponent(u)}`;
+    case 'x':
+      return `https://x.com/${encodeURIComponent(u)}`;
+    case 'tiktok':
+      return `https://www.tiktok.com/@${encodeURIComponent(u)}`;
+    case 'whatsapp':
+      return `https://wa.me/${u.replace(/[^\d]/g, '')}`;
+    default:
+      return '';
+  }
+}
+
+/** Recovers the displayed username from a stored URL (pre-fill on edit). */
+export function userFromUrl(platform: SocialPlatform, url: string): string {
+  if (!url) return '';
+  try {
+    const parsed = new URL(url);
+    const last = parsed.pathname.split('/').filter(Boolean).pop() || '';
+    return decodeURIComponent(last);
+  } catch {
+    void platform;
+    return '';
+  }
 }
 
 /** Ordered section list: built-in kinds reference the shared content blocks;
@@ -289,6 +325,7 @@ export function readLandingContent(values: Record<string, string>): LandingConte
     social: readList<LandingSocial>(values[LANDING_KEYS.social], 6, (item, index) => ({
       id: typeof item.id === 'string' && item.id ? item.id : `so-${index}`,
       platform: String(item.platform ?? '') as SocialPlatform,
+      user: String(item.user ?? '').slice(0, 80),
       url: String(item.url ?? '').slice(0, 300),
     })).filter(
       (item) =>

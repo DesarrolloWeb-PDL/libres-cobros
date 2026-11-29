@@ -11,6 +11,8 @@ import { toast } from '@/components/ui/toast';
 import {
   BUILTIN_SECTION_LABELS,
   SOCIAL_PLATFORMS,
+  buildSocialUrl,
+  userFromUrl,
   type LandingContent,
   type SocialPlatform,
 } from '@/lib/landing';
@@ -719,9 +721,22 @@ export function LandingEditor() {
       <SectionCard
         title="Redes sociales"
         zone="social"
-        description="Iconos en el footer de la landing con link a cada red. Elegí la red y pegá su URL."
+        description="Iconos en el footer de la landing con link a cada red. Elegí la red y escribí tu usuario: el link se arma solo."
         saving={saving === 'social'}
-        onSave={() => saveSection('social', { social: content.social })}
+        onSave={() => {
+          const empty = content.social.some(
+            (item) => !(item.user ?? '').trim() && !item.url.trim()
+          );
+          if (empty) {
+            toast.add({
+              title: 'Red incompleta',
+              description: 'Escribí el usuario de cada red antes de guardar',
+              type: 'error',
+            });
+            return;
+          }
+          saveSection('social', { social: content.social });
+        }}
       >
         {content.social.length === 0 && (
           <p className="text-sm text-muted-foreground">Todavía no agregaste redes sociales.</p>
@@ -736,9 +751,13 @@ export function LandingEditor() {
                 value={item.platform}
                 onChange={(e) =>
                   patch({
-                    social: content.social.map((s, i) =>
-                      i === index ? { ...s, platform: e.target.value as SocialPlatform } : s
-                    ),
+                    social: content.social.map((s, i) => {
+                      if (i !== index) return s;
+                      const platform = e.target.value as SocialPlatform;
+                      // Keep the typed handle and rebuild the URL for the new red.
+                      const user = s.user ?? userFromUrl(s.platform, s.url);
+                      return { ...s, platform, user, url: user ? buildSocialUrl(platform, user) : '' };
+                    }),
                   })
                 }
               >
@@ -750,17 +769,22 @@ export function LandingEditor() {
               </select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`social-url-${index}`}>Link</Label>
+              <Label htmlFor={`social-user-${index}`}>Usuario</Label>
               <Input
-                id={`social-url-${index}`}
-                type="url"
-                placeholder="https://instagram.com/..."
-                value={item.url}
-                onChange={(e) =>
+                id={`social-user-${index}`}
+                type="text"
+                placeholder="@zumzumoficial"
+                value={item.user ?? userFromUrl(item.platform, item.url)}
+                onChange={(e) => {
+                  const user = e.target.value.trim();
                   patch({
-                    social: content.social.map((s, i) => (i === index ? { ...s, url: e.target.value } : s)),
-                  })
-                }
+                    social: content.social.map((s, i) =>
+                      i === index
+                        ? { ...s, user, url: user ? buildSocialUrl(s.platform, user) : '' }
+                        : s
+                    ),
+                  });
+                }}
               />
             </div>
             <Button
@@ -781,7 +805,7 @@ export function LandingEditor() {
             patch({
               social: [
                 ...content.social,
-                { id: newId('so'), platform: 'instagram', url: '' },
+                { id: newId('so'), platform: 'instagram', user: '', url: '' },
               ],
             })
           }
