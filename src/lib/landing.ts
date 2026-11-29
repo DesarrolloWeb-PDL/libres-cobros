@@ -139,7 +139,10 @@ export interface LandingAppearance {
     contacts: boolean;
     history: boolean;
   };
-  heroStyle: 'overlay' | 'brand';
+  /** overlay | brand | image (image = hero with background only, no text). */
+  heroStyle: 'overlay' | 'brand' | 'image';
+  /** Show the club name next to the logo in the header (default: off). */
+  showBrandName: boolean;
 }
 
 export interface LandingContent {
@@ -159,6 +162,7 @@ export const DEFAULT_APPEARANCE: LandingAppearance = {
   dark: false,
   sections: { events: true, authorities: true, contacts: true, history: true },
   heroStyle: 'overlay',
+  showBrandName: false,
 };
 
 export const EMPTY_COVER: LandingCover = {
@@ -278,7 +282,13 @@ export function readLandingContent(values: Record<string, string>): LandingConte
       contacts: rawAppearance?.sections?.contacts ?? DEFAULT_APPEARANCE.sections.contacts,
       history: rawAppearance?.sections?.history ?? DEFAULT_APPEARANCE.sections.history,
     },
-    heroStyle: rawAppearance?.heroStyle === 'brand' ? 'brand' : 'overlay',
+    heroStyle:
+      rawAppearance?.heroStyle === 'brand'
+        ? 'brand'
+        : rawAppearance?.heroStyle === 'image'
+          ? 'image'
+          : 'overlay',
+    showBrandName: rawAppearance?.showBrandName === true,
   };
 
   // Section backgrounds (parallax covers): only known sections, data-URLs only.

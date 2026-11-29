@@ -55,7 +55,8 @@ const AppearanceSchema = z.object({
     contacts: z.boolean(),
     history: z.boolean(),
   }),
-  heroStyle: z.enum(['overlay', 'brand']),
+  heroStyle: z.enum(['overlay', 'brand', 'image']),
+  showBrandName: z.boolean().optional(),
 });
 
 // Partial record: each provided key is merged into the stored backgrounds

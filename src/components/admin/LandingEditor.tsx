@@ -927,13 +927,28 @@ export function LandingEditor() {
             Tema oscuro
           </label>
 
+          <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-4 rounded border-gray-300"
+              checked={content.appearance.showBrandName === true}
+              onChange={(e) =>
+                patch({
+                  appearance: { ...content.appearance, showBrandName: e.target.checked },
+                })
+              }
+            />
+            Mostrar el nombre del club junto al logo
+          </label>
+
           <div className="rounded-xl border p-3">
             <p className="mb-2 text-sm font-medium">Estilo de la portada</p>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap gap-4">
               {(
                 [
                   ['overlay', 'Foto con overlay'],
                   ['brand', 'Color de marca'],
+                  ['image', 'Solo imagen'],
                 ] as const
               ).map(([value, label]) => (
                 <label key={value} className="flex cursor-pointer items-center gap-2 text-sm">

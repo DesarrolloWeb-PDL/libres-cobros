@@ -172,29 +172,30 @@ a { color: inherit; }
 }
 
 .brand img {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
   object-fit: cover;
   transition: width 0.4s ease-in-out, height 0.4s ease-in-out;
 }
 
-.site-header.scrolled .brand img { width: 34px; height: 34px; }
+.site-header.scrolled .brand img { width: 44px; height: 44px; }
 
 .brand-fallback {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 800;
+  font-size: 24px;
   color: #fff;
   background: linear-gradient(135deg, var(--primary), var(--secondary));
   transition: width 0.4s ease-in-out, height 0.4s ease-in-out;
 }
 
-.site-header.scrolled .brand-fallback { width: 34px; height: 34px; }
+.site-header.scrolled .brand-fallback { width: 44px; height: 44px; }
 
 .brand-name {
   font-family: var(--font-display);
@@ -256,6 +257,12 @@ a { color: inherit; }
   align-items: center;
   overflow: hidden;
   background: linear-gradient(135deg, var(--primary), var(--accent));
+}
+
+/* "Solo imagen": the hero shows only the background, no text at all. */
+body[data-hero-style="image"] .hero-content,
+body[data-hero-style="image"] .hero-ticker {
+  display: none;
 }
 
 .hero-bg {
@@ -735,9 +742,9 @@ a.event-card:hover .event-media img { transform: scale(1.06); }
 }
 
 .footer-brand img {
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
   object-fit: cover;
 }
 

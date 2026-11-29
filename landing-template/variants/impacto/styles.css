@@ -132,30 +132,30 @@ a { color: inherit; }
 }
 
 .brand img {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
   object-fit: cover;
   transition: width 0.3s ease, height 0.3s ease;
 }
 
-.site-header.scrolled .brand img { width: 32px; height: 32px; }
+.site-header.scrolled .brand img { width: 42px; height: 42px; }
 
 .brand-fallback {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 24px;
   color: #fff;
   background: var(--primary);
   transition: width 0.3s ease, height 0.3s ease;
 }
 
-.site-header.scrolled .brand-fallback { width: 32px; height: 32px; font-size: 15px; }
+.site-header.scrolled .brand-fallback { width: 42px; height: 42px; font-size: 20px; }
 
 .brand-name {
   font-family: var(--font-display);
@@ -216,6 +216,12 @@ a { color: inherit; }
   background:
     radial-gradient(1100px 620px at 82% 12%, color-mix(in srgb, var(--primary) 26%, transparent), transparent 62%),
     linear-gradient(160deg, #12141b 0%, #0d0e12 55%, #0a0b0f 100%);
+}
+
+/* "Solo imagen": the hero shows only the background, no text at all. */
+body[data-hero-style="image"] .hero-content,
+body[data-hero-style="image"] .hero-ticker {
+  display: none;
 }
 
 .hero-bg {
@@ -781,9 +787,9 @@ a.event-card:hover .event-media img { transform: scale(1.05); }
 }
 
 .footer-brand img {
-  width: 46px;
-  height: 46px;
-  border-radius: 8px;
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
   object-fit: cover;
 }
 

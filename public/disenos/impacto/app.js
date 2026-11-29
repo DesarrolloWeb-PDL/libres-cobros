@@ -351,7 +351,14 @@
 
   function applyAppearance(appearance) {
     document.documentElement.dataset.theme = appearance.dark ? 'dark' : 'light';
-    document.body.dataset.heroStyle = appearance.heroStyle === 'brand' ? 'brand' : 'overlay';
+    document.body.dataset.heroStyle =
+      appearance.heroStyle === 'brand' || appearance.heroStyle === 'image'
+        ? appearance.heroStyle
+        : 'overlay';
+
+    // Header: club name next to the logo only when the option is enabled.
+    const brandName = $('brand-name');
+    if (brandName) brandName.hidden = appearance.showBrandName !== true;
 
     // Hide disabled sections (and their nav links).
     const map = { events: 'eventos', history: 'historia', authorities: 'autoridades', contacts: 'contacto' };
@@ -379,16 +386,18 @@
       document.body.dataset.heroImage = 'false';
     }
 
+    // The institution name never appears in the hero: only the content the
+    // admin writes (title/subtitle), otherwise the background image alone.
     const hasCustom = cover && (cover.title || cover.subtitle);
+    kicker.hidden = true;
     if (hasCustom) {
-      kicker.hidden = false;
-      kicker.textContent = club.name;
-      title.textContent = cover.title || club.name;
+      title.textContent = cover.title || '';
+      title.hidden = !cover.title;
       subtitle.hidden = !cover.subtitle;
       subtitle.textContent = cover.subtitle || '';
     } else {
-      kicker.hidden = true;
-      title.textContent = club.name;
+      title.textContent = '';
+      title.hidden = true;
       subtitle.hidden = false;
       subtitle.textContent = 'Bienvenido/a — encontrá toda la información del club.';
     }
@@ -540,7 +549,6 @@
     document.title = `${club.name}`;
     setText('meta-description', `${club.name} — información, eventos y contacto del club.`);
     setText('brand-name', club.name);
-    setText('hero-title', club.name);
     setText('footer-name', club.name);
     setText('footer-legal', club.name);
     setText('footer-watermark', club.siglas || club.slug);
