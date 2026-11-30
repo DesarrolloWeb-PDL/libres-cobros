@@ -369,6 +369,29 @@
         ? appearance.logoSize
         : 'sm';
 
+  // Footer settings.
+  const footer = (appearance && appearance.footer) || {};
+  const footerTag = $('footer-tag');
+  if (footerTag) {
+    if (footer.showTagline === false) footerTag.hidden = true;
+    else { footerTag.hidden = false; if (footer.tagline) footerTag.textContent = footer.tagline; }
+  }
+  const footerSocial = $('footer-social');
+  if (footerSocial && footer.showSocial === false) footerSocial.hidden = true;
+  const footerLinks = document.querySelector('.footer-links');
+  if (footerLinks) footerLinks.hidden = footer.showNavLinks === false;
+  const footerPortal = $('footer-portal');
+  if (footerPortal) footerPortal.hidden = footer.showPortalLink === false;
+  const footerAdmin = $('footer-admin');
+  if (footerAdmin) footerAdmin.hidden = footer.showAdminLink === false;
+  const footerApp = $('footer-app');
+  if (footerApp) footerApp.hidden = footer.showLibresBadge === false;
+  const footerDev = document.querySelector('.footer-dev');
+  if (footerDev) footerDev.hidden = footer.showDevCredit === false;
+  const footerBottom = document.querySelector('.footer-bottom');
+  if (footerBottom && footer.showCopyright === false) footerBottom.hidden = true;
+
+
     // Hide disabled sections (and their nav links).
     const map = { events: 'eventos', history: 'historia', authorities: 'autoridades', contacts: 'contacto' };
     Object.keys(map).forEach((key) => {

@@ -136,6 +136,27 @@ export interface LandingContact {
   note: string;
 }
 
+export interface LandingFooter {
+  /** Show the tagline under the club name (default: on). */
+  showTagline: boolean;
+  /** Tagline text (empty hides it). */
+  tagline: string;
+  /** Show social icons (default: on). */
+  showSocial: boolean;
+  /** Show nav links (Inicio/Eventos/Contacto) (default: on). */
+  showNavLinks: boolean;
+  /** Show "Portal de socios" button (default: on). */
+  showPortalLink: boolean;
+  /** Show "Administración" button (default: on). */
+  showAdminLink: boolean;
+  /** Show "Hecho con Libres Cobros" badge (default: on). */
+  showLibresBadge: boolean;
+  /** Show "DesarrolloWeb-pdl" credit (default: on). */
+  showDevCredit: boolean;
+  /** Show copyright line (default: on). */
+  showCopyright: boolean;
+}
+
 export interface LandingAppearance {
   dark: boolean;
   sections: {
@@ -150,6 +171,8 @@ export interface LandingAppearance {
   showBrandName: boolean;
   /** Landing logo size in header + footer: sm | md | lg (default sm). */
   logoSize: 'sm' | 'md' | 'lg';
+  /** Footer settings. */
+  footer: LandingFooter;
 }
 
 export interface LandingContent {
@@ -166,12 +189,25 @@ export interface LandingContent {
   design: LandingDesign;
 }
 
+export const DEFAULT_FOOTER: LandingFooter = {
+  showTagline: true,
+  tagline: 'Sistema de cobros para clubes e instituciones',
+  showSocial: true,
+  showNavLinks: true,
+  showPortalLink: true,
+  showAdminLink: true,
+  showLibresBadge: true,
+  showDevCredit: true,
+  showCopyright: true,
+};
+
 export const DEFAULT_APPEARANCE: LandingAppearance = {
   dark: false,
   sections: { events: true, authorities: true, contacts: true, history: true },
   heroStyle: 'overlay',
   showBrandName: false,
   logoSize: 'sm',
+  footer: DEFAULT_FOOTER,
 };
 
 export const EMPTY_COVER: LandingCover = {
@@ -302,6 +338,17 @@ export function readLandingContent(values: Record<string, string>): LandingConte
       rawAppearance?.logoSize === 'md' || rawAppearance?.logoSize === 'lg'
         ? rawAppearance.logoSize
         : 'sm',
+    footer: {
+      showTagline: rawAppearance?.footer?.showTagline !== false,
+      tagline: String(rawAppearance?.footer?.tagline ?? DEFAULT_FOOTER.tagline).slice(0, 120),
+      showSocial: rawAppearance?.footer?.showSocial !== false,
+      showNavLinks: rawAppearance?.footer?.showNavLinks !== false,
+      showPortalLink: rawAppearance?.footer?.showPortalLink !== false,
+      showAdminLink: rawAppearance?.footer?.showAdminLink !== false,
+      showLibresBadge: rawAppearance?.footer?.showLibresBadge !== false,
+      showDevCredit: rawAppearance?.footer?.showDevCredit !== false,
+      showCopyright: rawAppearance?.footer?.showCopyright !== false,
+    },
   };
 
   // Section backgrounds (parallax covers): only known sections, data-URLs only.

@@ -15,7 +15,8 @@ export type WireZone =
   | 'authorities'
   | 'contacts'
   | 'social'
-  | 'sections';
+  | 'sections'
+  | 'footer';
 
 interface LandingWireframeProps {
   zone: WireZone;
@@ -32,6 +33,7 @@ const ZONE_LABEL: Record<WireZone, string> = {
   contacts: 'contactos',
   social: 'redes en el footer',
   sections: 'las secciones del cuerpo',
+  footer: 'pie de página',
 };
 
 /** The 'sections' zone lights up every content block at once. */

@@ -47,6 +47,18 @@ const ContactSchema = z.object({
   note: z.string().max(180),
 });
 
+const FooterSchema = z.object({
+  showTagline: z.boolean().optional(),
+  tagline: z.string().max(120).optional(),
+  showSocial: z.boolean().optional(),
+  showNavLinks: z.boolean().optional(),
+  showPortalLink: z.boolean().optional(),
+  showAdminLink: z.boolean().optional(),
+  showLibresBadge: z.boolean().optional(),
+  showDevCredit: z.boolean().optional(),
+  showCopyright: z.boolean().optional(),
+});
+
 const AppearanceSchema = z.object({
   dark: z.boolean(),
   sections: z.object({
@@ -58,6 +70,7 @@ const AppearanceSchema = z.object({
   heroStyle: z.enum(['overlay', 'brand', 'image']),
   showBrandName: z.boolean().optional(),
   logoSize: z.enum(['sm', 'md', 'lg']).optional(),
+  footer: FooterSchema.optional(),
 });
 
 // Partial record: each provided key is merged into the stored backgrounds

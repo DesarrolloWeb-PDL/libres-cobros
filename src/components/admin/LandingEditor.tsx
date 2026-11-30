@@ -1210,6 +1210,65 @@ export function LandingEditor({
             </p>
           </div>
         </div>
+      {/* Pie de página (footer) */}
+      <SectionCard
+        title="Pie de página (footer)"
+        zone="footer"
+        description="Qué se muestra en el footer de la landing: tagline, enlaces, botones y créditos."
+        saving={saving === 'appearance'}
+        onSave={() => saveSection('appearance', { appearance: content.appearance })}
+      >
+        <div className="space-y-3">
+          <div className="space-y-2">
+            <Label className="text-sm font-medium">Tagline (bajo el nombre del club)</Label>
+            <Input
+              placeholder="Ej: Sistema de cobros para clubes e instituciones"
+              value={content.appearance.footer?.tagline ?? ''}
+              onChange={(e) =>
+                patch({ appearance: { footer: { ...content.appearance.footer, tagline: e.target.value } } })
+              }
+            />
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-gray-300"
+                checked={content.appearance.footer?.showTagline !== false}
+                onChange={(e) => {
+                  const newFooter = { ...content.appearance.footer, showTagline: e.target.checked };
+                  patch({ appearance: { footer: newFooter } });
+                  saveAppearance({ footer: newFooter });
+                }}
+              />
+              Mostrar tagline
+            </label>
+          </div>
+
+          {([
+            ['showSocial', 'Iconos de redes sociales'],
+            ['showNavLinks', 'Enlaces de navegación (Inicio/Eventos/Contacto)'],
+            ['showPortalLink', 'Botón "Portal de socios"'],
+            ['showAdminLink', 'Botón "Administración"'],
+            ['showLibresBadge', 'Badge "Hecho con Libres Cobros"'],
+            ['showDevCredit', 'Crédito "DesarrolloWeb-pdl"'],
+            ['showCopyright', 'Línea de copyright'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-gray-300"
+                checked={content.appearance.footer?.[key] !== false}
+                onChange={(e) => {
+                  const newFooter = { ...content.appearance.footer, [key]: e.target.checked };
+                  patch({ appearance: { footer: newFooter } });
+                  saveAppearance({ footer: newFooter });
+                }}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </SectionCard>
+
       </SectionCard>
     </div>
   );
