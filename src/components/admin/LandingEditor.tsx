@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Eye, EyeOff, Image as ImageIcon, Loader2, Plus, Save, Trash2 } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   userFromUrl,
   type LandingContent,
   type SocialPlatform,
+  type LandingAppearance,
 } from '@/lib/landing';
 import { LandingWireframe, type WireZone } from '@/components/admin/LandingWireframe';
 
@@ -210,6 +211,34 @@ export function LandingEditor({
   const [content, setContent] = useState<LandingContent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const contentRef = useRef(content);
+  useEffect(() => {
+    contentRef.current = content;
+  }, [content]);
+
+  /** Auto-save appearance (so the user doesn't need to click Guardar). */
+  const saveAppearance = useCallback((newAppearance: Partial<LandingAppearance>) => {
+    setSaving('appearance');
+    const fullAppearance = { ...contentRef.current!.appearance, ...newAppearance };
+    fetch('/api/admin/landing', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appearance: fullAppearance }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.error) throw new Error(data.error);
+        setContent((prev) => {
+      if (!prev) return prev;
+      return { ...prev, appearance: data.data?.appearance ?? data.appearance ?? fullAppearance };
+    });
+        toast.add({ title: 'Guardado', description: 'La landing se actualizó correctamente', type: 'success' });
+      })
+      .catch((error) => {
+        toast.add({ title: 'Error', description: error instanceof Error ? error.message : 'No se pudo guardar', type: 'error' });
+      })
+      .finally(() => setSaving(null));
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -281,7 +310,16 @@ export function LandingEditor({
     );
   }
 
-  const patch = (partial: Partial<LandingContent>) => setContent({ ...content, ...partial });
+  const patch = (partial: Partial<Omit<LandingContent, 'appearance'>> & { appearance?: Partial<LandingAppearance> }) => {
+    setContent((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...partial } as LandingContent;
+      if (partial.appearance) {
+        next.appearance = { ...prev.appearance, ...partial.appearance } as LandingAppearance;
+      }
+      return next;
+    });
+  };
 
   // Gestor de secciones: orden, visibilidad y creación de customs.
   const moveSection = (index: number, delta: number) => {
@@ -445,14 +483,11 @@ export function LandingEditor({
             type="checkbox"
             className="size-4 rounded border-gray-300"
             checked={content.appearance.heroStyle === 'image'}
-            onChange={(e) =>
-              patch({
-                appearance: {
-                  ...content.appearance,
-                  heroStyle: e.target.checked ? 'image' : 'overlay',
-                },
-              })
-            }
+            onChange={(e) => {
+              const newHeroStyle = e.target.checked ? 'image' : 'overlay';
+              patch({ appearance: { heroStyle: newHeroStyle as 'image' | 'overlay' } });
+              saveAppearance({ heroStyle: newHeroStyle as 'image' | 'overlay' });
+            }}
           />
           Solo imagen: sin ningún texto encima de la foto
         </label>
@@ -1046,11 +1081,10 @@ export function LandingEditor({
               type="checkbox"
               className="size-4 rounded border-gray-300"
               checked={content.appearance.dark}
-              onChange={(e) =>
-                patch({
-                  appearance: { ...content.appearance, dark: e.target.checked },
-                })
-              }
+              onChange={(e) => {
+                patch({ appearance: { dark: e.target.checked } });
+                saveAppearance({ dark: e.target.checked });
+              }}
             />
             Tema oscuro
           </label>
@@ -1060,11 +1094,10 @@ export function LandingEditor({
               type="checkbox"
               className="size-4 rounded border-gray-300"
               checked={content.appearance.showBrandName === true}
-              onChange={(e) =>
-                patch({
-                  appearance: { ...content.appearance, showBrandName: e.target.checked },
-                })
-              }
+              onChange={(e) => {
+                patch({ appearance: { showBrandName: e.target.checked } });
+                saveAppearance({ showBrandName: e.target.checked });
+              }}
             />
             Mostrar el nombre del club junto al logo
           </label>
@@ -1084,10 +1117,12 @@ export function LandingEditor({
                     type="radio"
                     name="heroStyle"
                     className="size-4"
+                    value={value}
                     checked={content.appearance.heroStyle === value}
-                    onChange={() =>
-                      patch({ appearance: { ...content.appearance, heroStyle: value } })
-                    }
+                    onChange={() => {
+                      patch({ appearance: { heroStyle: value } });
+                      saveAppearance({ heroStyle: value });
+                    }}
                   />
                   {label}
                 </label>
@@ -1110,10 +1145,12 @@ export function LandingEditor({
                     type="radio"
                     name="logoSize"
                     className="size-4"
+                    value={value}
                     checked={(content.appearance.logoSize ?? 'sm') === value}
-                    onChange={() =>
-                      patch({ appearance: { ...content.appearance, logoSize: value } })
-                    }
+                    onChange={() => {
+                      patch({ appearance: { logoSize: value } });
+                      saveAppearance({ logoSize: value });
+                    }}
                   />
                   {label}
                 </label>
