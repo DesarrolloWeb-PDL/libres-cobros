@@ -23,13 +23,16 @@
       img.src = src;
       img.alt = name;
       img.hidden = false;
-      // Institution logo shape (square | round): override the variant's radius.
       img.style.borderRadius = shape === 'round' ? '50%' : '';
       if (fallback) fallback.hidden = true;
-    } else if (fallback) {
-      fallback.textContent = (name || '?').charAt(0).toUpperCase();
+    } else if (name) {
+      fallback.textContent = name.charAt(0).toUpperCase();
       fallback.hidden = false;
       if (img) img.hidden = true;
+    } else {
+      // No logo and no name: hide both (design preview with no institution).
+      if (img) img.hidden = true;
+      if (fallback) fallback.hidden = true;
     }
   }
 
@@ -546,7 +549,7 @@
     const club = data.club;
     const landing = data.landing || {};
 
-    document.title = `${club.name}`;
+    document.title = `${club.name || 'Vista previa del diseño'}`;
     setText('meta-description', `${club.name} — información, eventos y contacto del club.`);
     setText('brand-name', club.name);
     setText('footer-name', club.name);
@@ -610,6 +613,12 @@
 
   async function load() {
     $('load-error').hidden = true;
+    if (!slug) {
+      // No institution selected: render the empty state (design preview only,
+      // no club content) so templates never show another club's data.
+      render({ club: { name: '', slug: '', siglas: '', logoUrl: null, logoShape: 'square', primaryColor: null, secondaryColor: null, accentColor: null, bgColor: null }, landing: { appearance: { dark: false, sections: {}, heroStyle: 'image', showBrandName: false } } });
+      return;
+    }
     try {
       const response = await fetch(`${apiBase}/api/public/landing/${encodeURIComponent(slug)}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
