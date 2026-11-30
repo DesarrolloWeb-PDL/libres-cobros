@@ -57,6 +57,7 @@ const AppearanceSchema = z.object({
   }),
   heroStyle: z.enum(['overlay', 'brand', 'image']),
   showBrandName: z.boolean().optional(),
+  logoSize: z.enum(['sm', 'md', 'lg']).optional(),
 });
 
 // Partial record: each provided key is merged into the stored backgrounds

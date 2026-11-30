@@ -148,6 +148,8 @@ export interface LandingAppearance {
   heroStyle: 'overlay' | 'brand' | 'image';
   /** Show the club name next to the logo in the header (default: off). */
   showBrandName: boolean;
+  /** Landing logo size in header + footer: sm | md | lg (default sm). */
+  logoSize: 'sm' | 'md' | 'lg';
 }
 
 export interface LandingContent {
@@ -169,6 +171,7 @@ export const DEFAULT_APPEARANCE: LandingAppearance = {
   sections: { events: true, authorities: true, contacts: true, history: true },
   heroStyle: 'overlay',
   showBrandName: false,
+  logoSize: 'sm',
 };
 
 export const EMPTY_COVER: LandingCover = {
@@ -295,6 +298,10 @@ export function readLandingContent(values: Record<string, string>): LandingConte
           ? 'image'
           : 'overlay',
     showBrandName: rawAppearance?.showBrandName === true,
+    logoSize:
+      rawAppearance?.logoSize === 'md' || rawAppearance?.logoSize === 'lg'
+        ? rawAppearance.logoSize
+        : 'sm',
   };
 
   // Section backgrounds (parallax covers): only known sections, data-URLs only.

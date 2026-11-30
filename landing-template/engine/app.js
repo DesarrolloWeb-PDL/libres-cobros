@@ -363,6 +363,12 @@
     const brandName = $('brand-name');
     if (brandName) brandName.hidden = appearance.showBrandName !== true;
 
+    // Landing logo size: sm (default) / md / lg, applied to header + footer.
+    document.body.dataset.logoSize =
+      appearance.logoSize === 'md' || appearance.logoSize === 'lg'
+        ? appearance.logoSize
+        : 'sm';
+
     // Hide disabled sections (and their nav links).
     const map = { events: 'eventos', history: 'historia', authorities: 'autoridades', contacts: 'contacto' };
     Object.keys(map).forEach((key) => {

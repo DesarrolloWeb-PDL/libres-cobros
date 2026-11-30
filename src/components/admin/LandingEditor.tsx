@@ -1094,6 +1094,32 @@ export function LandingEditor({
               ))}
             </div>
           </div>
+
+          <div className="rounded-xl border p-3">
+            <p className="mb-2 text-sm font-medium">Tamaño del logo (header y footer)</p>
+            <div className="flex flex-wrap gap-4">
+              {(
+                [
+                  ['sm', 'Chico'],
+                  ['md', 'Mediano'],
+                  ['lg', 'Grande'],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="logoSize"
+                    className="size-4"
+                    checked={(content.appearance.logoSize ?? 'sm') === value}
+                    onChange={() =>
+                      patch({ appearance: { ...content.appearance, logoSize: value } })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
       </SectionCard>
     </div>

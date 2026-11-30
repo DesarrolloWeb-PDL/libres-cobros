@@ -1049,6 +1049,24 @@ a.event-card:hover .event-media img { transform: scale(1.05); }
   }
 }
 
+/* ---------- Logo size tiers (header + footer) ----------
+   Default (sm) = current sizes set above; md/lg scale up. */
+body[data-logo-size="md"] { --header-h: 80px; }
+body[data-logo-size="md"] .brand img,
+body[data-logo-size="md"] .brand-fallback { width: 72px; height: 72px; font-size: 24px; }
+body[data-logo-size="md"] .site-header.scrolled .brand img,
+body[data-logo-size="md"] .site-header.scrolled .brand-fallback { width: 56px; height: 56px; font-size: 20px; }
+body[data-logo-size="md"] .site-header.scrolled .header-inner { height: 64px; }
+body[data-logo-size="md"] .footer-brand img { width: 96px; height: 96px; border-radius: 16px; }
+
+body[data-logo-size="lg"] { --header-h: 96px; }
+body[data-logo-size="lg"] .brand img,
+body[data-logo-size="lg"] .brand-fallback { width: 88px; height: 88px; font-size: 30px; }
+body[data-logo-size="lg"] .site-header.scrolled .brand img,
+body[data-logo-size="lg"] .site-header.scrolled .brand-fallback { width: 68px; height: 68px; font-size: 24px; }
+body[data-logo-size="lg"] .site-header.scrolled .header-inner { height: 76px; }
+body[data-logo-size="lg"] .footer-brand img { width: 120px; height: 120px; border-radius: 20px; }
+
 @media (max-width: 480px) {
   .container { width: calc(100% - 32px); }
 
