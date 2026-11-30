@@ -7,7 +7,7 @@ import { LandingEditor } from '@/components/admin/LandingEditor';
 
 export const dynamic = 'force-dynamic';
 
-async function resolveClub(): Promise<{ slug: string; landingEnabled: boolean } | null> {
+async function resolveClub(): Promise<{ slug: string; landingEnabled: boolean; id: string } | null> {
   const session = await getServerSession(authOptions);
   if (!session?.user?.role) return null;
 
@@ -17,7 +17,7 @@ async function resolveClub(): Promise<{ slug: string; landingEnabled: boolean } 
       if (response.ok) {
         const json = await response.json();
         const club = json.data ?? json;
-        return { slug: club.slug, landingEnabled: club.landingEnabled === true };
+        return { slug: club.slug, landingEnabled: club.landingEnabled === true, id: club.id };
       }
     } catch {
       // fall through
@@ -34,7 +34,7 @@ async function resolveClub(): Promise<{ slug: string; landingEnabled: boolean } 
     if (response.ok) {
       const json = await response.json();
       const club = json.data ?? json;
-      return { slug: club.slug, landingEnabled: true };
+      return { slug: club.slug, landingEnabled: club.landingEnabled === true, id: club.id };
     }
   } catch {
     // fall through
@@ -66,7 +66,11 @@ export default async function LandingPage() {
           eventos, autoridades, contactos, historia y apariencia.
         </p>
       </div>
-      <LandingEditor slug={club?.slug ?? null} />
+      <LandingEditor
+        slug={club?.slug ?? null}
+        institutionId={club?.id ?? null}
+        isSuperAdmin={session.user.role === 'SUPER_ADMIN'}
+      />
     </div>
   );
 }

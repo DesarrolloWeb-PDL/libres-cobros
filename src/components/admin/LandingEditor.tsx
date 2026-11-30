@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Eye, EyeOff, Image as ImageIcon, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -147,7 +148,65 @@ function ImageField({
   );
 }
 
-export function LandingEditor({ slug }: { slug?: string | null }) {
+export function LandingEditor({
+  slug,
+  institutionId,
+  isSuperAdmin = false,
+}: {
+  slug?: string | null;
+  institutionId?: string | null;
+  isSuperAdmin?: boolean;
+}) {
+  const router = useRouter();
+  const [landingEnabled, setLandingEnabled] = useState<boolean | null>(null);
+  const [togglingLanding, setTogglingLanding] = useState(false);
+
+  useEffect(() => {
+    if (isSuperAdmin && institutionId) {
+      fetch(`/api/admin/institutions/${institutionId}`)
+        .then((r) => r.json())
+        .then((d) => {
+          const club = d.data ?? d;
+          setLandingEnabled(club.landingEnabled === true);
+        })
+        .catch(() => setLandingEnabled(null));
+    }
+  }, [isSuperAdmin, institutionId]);
+
+  async function toggleLanding(enabled: boolean) {
+    if (!institutionId) return;
+    setTogglingLanding(true);
+    setLandingEnabled(enabled); // optimistic
+    try {
+      const r = await fetch(`/api/admin/institutions/${institutionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ landingEnabled: enabled }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => null);
+        throw new Error(d?.error || 'Error al guardar');
+      }
+      toast.add({
+        title: 'Guardado',
+        description: enabled
+          ? 'Landing habilitada para esta institución.'
+          : 'Landing deshabilitada para esta institución.',
+        type: 'success',
+      });
+      router.refresh();
+    } catch (error) {
+      setLandingEnabled(!enabled); // revert
+      toast.add({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'No se pudo guardar',
+        type: 'error',
+      });
+    } finally {
+      setTogglingLanding(false);
+    }
+  }
+
   const [content, setContent] = useState<LandingContent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
@@ -245,7 +304,38 @@ export function LandingEditor({ slug }: { slug?: string | null }) {
 
   return (
     <div className="space-y-6">
-      {/* Galería de diseños de plantilla: previews with the ACTIVE institution's content */}
+      {/* Gate de landing: solo super admin habilita/deshabilita la landing de la institución seleccionada */}
+      {isSuperAdmin && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Habilitar la landing de esta institución</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              {institutionId
+                ? 'Mientras esté deshabilitada, el administrador de la institución no ve ni puede editar esta sección.'
+                : 'Seleccioná una institución en el selector del panel para gestionar su landing.'}
+            </p>
+          </CardHeader>
+          <CardContent>
+            {institutionId && landingEnabled !== null ? (
+              <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  className="size-4 rounded border-gray-300"
+                  checked={landingEnabled === true}
+                  disabled={togglingLanding}
+                  onChange={(e) => toggleLanding(e.target.checked)}
+                />
+                Landing habilitada
+                {togglingLanding && <span className="text-xs text-muted-foreground">(guardando…)</span>}
+              </label>
+            ) : institutionId ? (
+              <p className="text-sm text-muted-foreground">Cargando…</p>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Galería de diseños... */}
       {slug ? (
         <Card>
           <CardHeader className="pb-3">
