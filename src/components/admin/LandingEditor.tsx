@@ -161,19 +161,45 @@ export function LandingEditor({
   const router = useRouter();
   const [landingEnabled, setLandingEnabled] = useState<boolean | null>(null);
   const [togglingLanding, setTogglingLanding] = useState(false);
+  const [logoShape, setLogoShape] = useState<'square' | 'round'>('square');
+  const [savingLogoShape, setSavingLogoShape] = useState(false);
 
   useEffect(() => {
-    if (isSuperAdmin && institutionId) {
-      fetch(`/api/admin/institutions/${institutionId}`)
-        .then((r) => r.json())
-        .then((d) => {
-          const club = d.data ?? d;
-          setLandingEnabled(club.landingEnabled === true);
-        })
-        .catch(() => setLandingEnabled(null));
-    }
+    if (!institutionId) return;
+    fetch(`/api/admin/institutions/${institutionId}`)
+      .then((r) => r.json())
+      .then((d) => {
+        const club = d.data ?? d;
+        if (isSuperAdmin) setLandingEnabled(club.landingEnabled === true);
+        setLogoShape(club.logoShape === 'round' ? 'round' : 'square');
+      })
+      .catch(() => {
+        if (isSuperAdmin) setLandingEnabled(null);
+      });
   }, [isSuperAdmin, institutionId]);
 
+  async function saveLogoShape(shape: 'square' | 'round') {
+    if (!institutionId) return;
+    setSavingLogoShape(true);
+    setLogoShape(shape); // optimistic
+    try {
+      const r = await fetch(`/api/admin/institutions/${institutionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logoShape: shape }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => null);
+        throw new Error(d?.error || 'Error al guardar');
+      }
+      toast.add({ title: 'Guardado', description: 'Forma del logo actualizada', type: 'success' });
+    } catch (e) {
+      setLogoShape(shape === 'round' ? 'square' : 'round'); // revert
+      toast.add({ title: 'Error', description: e instanceof Error ? e.message : 'No se pudo guardar', type: 'error' });
+    } finally {
+      setSavingLogoShape(false);
+    }
+  }
   async function toggleLanding(enabled: boolean) {
     if (!institutionId) return;
     setTogglingLanding(true);
@@ -1156,6 +1182,32 @@ export function LandingEditor({
                 </label>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-xl border p-3">
+            <p className="mb-2 text-sm font-medium">Forma del logo (header y footer)</p>
+            <div className="flex flex-wrap gap-4">
+              {([
+                ['square', 'Cuadrado'],
+                ['round', 'Redondo'],
+              ] as const).map(([value, label]) => (
+                <label key={value} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="logoShape"
+                    className="size-4"
+                    value={value}
+                    checked={logoShape === value}
+                    disabled={savingLogoShape}
+                    onChange={() => void saveLogoShape(value)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              El cambio se guarda automáticamente y se refleja en la landing pública.
+            </p>
           </div>
         </div>
       </SectionCard>
