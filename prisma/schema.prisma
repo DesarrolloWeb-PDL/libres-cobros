@@ -601,7 +601,10 @@ model Event {
   sectors        EventSector[]
   seatHolds      EventSeatHold[]
   products       EventProduct[]
+  productComponents EventProductComponent[]
   orders         EventOrder[]
+  orderItems     EventOrderItem[]
+  tickets        EventTicket[]
   redemptions    EventRedemption[]
   staff          EventStaff[]
   cashSessions   EventCashSession[]
@@ -649,6 +652,7 @@ model EventTicketType {
   items   EventOrderItem[]
 
   @@unique([eventId, name])
+  @@unique([eventId, id])
   @@index([eventId])
 }
 
@@ -666,6 +670,7 @@ model EventSector {
   seatHolds EventSeatHold[]
   tickets   EventTicket[]
 
+  @@unique([eventId, id])
   @@index([eventId])
 }
 
@@ -679,7 +684,7 @@ model EventSeatHold {
   createdAt DateTime @default(now())
 
   event  Event       @relation(fields: [eventId], references: [id])
-  sector EventSector @relation(fields: [sectorId], references: [id])
+  sector EventSector @relation(fields: [eventId, sectorId], references: [eventId, id])
 
   @@index([eventId])
   @@index([expiresAt])
@@ -706,21 +711,27 @@ model EventProduct {
   comboOf    EventProductComponent[] @relation("ComboParent")
   items      EventOrderItem[]
 
+  @@unique([eventId, id])
   @@index([eventId])
 }
 
 // Combo -> catalog items. Components draw from the SAME event stock.
+// `eventId` binds both ends to a single event: a combo can never consume a
+// component that belongs to a different event (composite FK, design D2).
 model EventProductComponent {
   id          String   @id @default(cuid())
+  eventId     String
   comboId     String
   componentId String
   qty         Int      @default(1)
   createdAt   DateTime @default(now())
 
-  combo     EventProduct @relation("ComboParent", fields: [comboId], references: [id])
-  component EventProduct @relation("ComboComponents", fields: [componentId], references: [id])
+  event      Event        @relation(fields: [eventId], references: [id])
+  combo      EventProduct @relation("ComboParent", fields: [eventId, comboId], references: [eventId, id])
+  component  EventProduct @relation("ComboComponents", fields: [eventId, componentId], references: [eventId, id])
 
-  @@unique([comboId, componentId])
+  @@unique([eventId, comboId, componentId])
+  @@index([eventId])
 }
 
 model EventOrder {
@@ -741,12 +752,14 @@ model EventOrder {
   items   EventOrderItem[]
   tickets EventTicket[]
 
+  @@unique([eventId, id])
   @@index([eventId])
   @@index([status])
 }
 
 model EventOrderItem {
   id           String   @id @default(cuid())
+  eventId      String
   orderId      String
   ticketTypeId String?
   productId    String?
@@ -754,15 +767,18 @@ model EventOrderItem {
   unitPrice    Decimal  @default(0)
   createdAt    DateTime @default(now())
 
-  order      EventOrder       @relation(fields: [orderId], references: [id])
-  ticketType EventTicketType? @relation(fields: [ticketTypeId], references: [id])
-  product    EventProduct?    @relation(fields: [productId], references: [id])
+  event      Event            @relation(fields: [eventId], references: [id])
+  order      EventOrder       @relation(fields: [eventId, orderId], references: [eventId, id])
+  ticketType EventTicketType? @relation(fields: [eventId, ticketTypeId], references: [eventId, id])
+  product    EventProduct?    @relation(fields: [eventId, productId], references: [eventId, id])
 
+  @@index([eventId])
   @@index([orderId])
 }
 
 model EventTicket {
   id           String    @id @default(cuid())
+  eventId      String
   orderId      String
   ticketTypeId String
   sectorId     String?
@@ -771,10 +787,12 @@ model EventTicket {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  order      EventOrder      @relation(fields: [orderId], references: [id])
-  ticketType EventTicketType @relation(fields: [ticketTypeId], references: [id])
-  sector     EventSector?    @relation(fields: [sectorId], references: [id])
+  event      Event            @relation(fields: [eventId], references: [id])
+  order      EventOrder       @relation(fields: [eventId, orderId], references: [eventId, id])
+  ticketType EventTicketType  @relation(fields: [eventId, ticketTypeId], references: [eventId, id])
+  sector     EventSector?     @relation(fields: [eventId, sectorId], references: [eventId, id])
 
+  @@index([eventId])
   @@index([orderId])
   @@index([ticketTypeId])
 }
@@ -791,7 +809,7 @@ model EventRedemption {
   createdAt DateTime            @default(now())
 
   event Event       @relation(fields: [eventId], references: [id])
-  staff EventStaff? @relation(fields: [staffId], references: [id])
+  staff EventStaff? @relation(fields: [eventId, staffId], references: [eventId, id])
 
   @@unique([token, kind])
   @@index([eventId])
@@ -815,6 +833,7 @@ model EventStaff {
   redemptions    EventRedemption[]
   cashSessions   EventCashSession[]
 
+  @@unique([eventId, id])
   @@index([eventId])
   @@index([role])
 }
@@ -830,7 +849,7 @@ model EventCashSession {
   closedAt     DateTime?
 
   event Event       @relation(fields: [eventId], references: [id])
-  staff EventStaff  @relation(fields: [staffId], references: [id])
+  staff EventStaff  @relation(fields: [eventId, staffId], references: [eventId, id])
 
   @@index([eventId])
   @@index([status])
