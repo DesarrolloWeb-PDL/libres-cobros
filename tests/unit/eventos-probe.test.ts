@@ -41,7 +41,9 @@ describe('GET /api/eventos/probe', () => {
     const body = await response.json();
 
     expect(response.status).toBe(404);
-    expect(body.error?.code ?? body.code).toBe('EVENT_GATE_OFF');
+    // Plain not-found body: it must not name the gated subsystem (design D9).
+    expect(body.error?.code ?? body.code).toBe('NOT_FOUND');
+    expect(JSON.stringify(body)).not.toMatch(/event|gate|subsystem/i);
   });
 
   it('responds 200 with the gate on and no staff session', async () => {

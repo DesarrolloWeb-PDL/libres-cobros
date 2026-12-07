@@ -23,6 +23,11 @@ import { isEventsEnabled } from '@/lib/eventos/gate';
  *   Phase 2 task 2.1: organizer selection + authorization wiring.
  *   Phase 3 task 3.3: staff login endpoint and per-request DB revalidation.
  *   Phase 3 task 3.4: the role matrix (which endpoints each role may reach).
+ *
+ * FOR EVERY FUTURE EVENT ROUTE: map a 404 `EventAuthError` to a PLAIN
+ * not-found body. Echoing `error.message` or a gate-specific code would
+ * disclose that the subsystem exists and defeat design D9's reason for
+ * answering 404 instead of 403.
  */
 
 export const EVENT_STAFF_SESSION_COOKIE = 'event_staff_session';

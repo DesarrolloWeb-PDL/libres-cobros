@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic';
  * Phase 1 probe (task 1.5).
  *
  * Exercises the feature gate end-to-end without touching any event data:
- *   - gate OFF -> 404 (subsystem looks absent, not unauthenticated)
+ *   - gate OFF -> 404 (subsystem looks absent, not unauthenticated; the body
+ *     is a plain not-found so it does not disclose that the subsystem exists)
  *   - gate ON  -> 200, plus the caller's staff context when a valid signed
  *     session cookie is present, so role/event resolution can be observed.
  *
@@ -36,12 +37,11 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof EventAuthError) {
-      return apiError(
-        'Not found',
-        error.status,
-        error.status === 404 ? 'Event subsystem is disabled' : error.message,
-        error.status === 404 ? 'EVENT_GATE_OFF' : 'EVENT_UNAUTHORIZED'
-      );
+      // Gate-off MUST be indistinguishable from an ordinary missing route:
+      // naming the subsystem in the body would defeat the reason design D9
+      // chose 404 over 403. The probe still reports state through the status
+      // code alone (404 = off, 200 = on).
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
 
     console.error('eventos probe failed', error);
