@@ -60,6 +60,7 @@ model Club {
   saasComprobantes        SaasComprobante[]
   saasPlanChangeRequests  SaasPlanChangeRequest[]
   massMessageCampaigns    MassMessageCampaign[]
+  organizers      EventOrganizer[]
 }
 
 model MassMessageCampaign {
@@ -500,4 +501,349 @@ model SaasComprobante {
 
   @@index([institutionId])
   @@index([estado])
+}
+
+// ===========================================================================
+// ONE-OFF EVENTS DOMAIN
+// Parallel to Socios/Cuotas — see openspec/changes/one-off-events.
+// Additive only: NO foreign key to Member, Plan, Fee or Payment (design D2).
+// Every money field is Decimal (design D7).
+// ===========================================================================
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  ON_SALE
+  CLOSED
+  SETTLED
+}
+
+enum EventContractFeeMode {
+  FIXED
+  PERCENTAGE
+  MIXED
+}
+
+enum EventTicketKind {
+  GENERAL
+  ANTICIPADA
+  CORTESIA
+}
+
+enum EventSectorKind {
+  SECTOR
+  TABLE
+  LOCATION
+}
+
+enum EventOrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum EventRedemptionKind {
+  ENTRY
+  DELIVERY
+}
+
+enum EventStaffRole {
+  PUERTA
+  CAJA
+  CANTINA
+}
+
+enum EventCashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+// Tenant root of the events domain. `clubId` is a PASSIVE link for organizers
+// that already are SaaS institutions; it is never an auth query source.
+model EventOrganizer {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  cuit      String?
+  clubId    String?
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  club   Club?   @relation(fields: [clubId], references: [id])
+  events Event[]
+
+  @@index([clubId])
+  @@index([status])
+}
+
+model Event {
+  id             String      @id @default(cuid())
+  organizerId    String
+  name           String
+  slug           String      @unique
+  status         EventStatus @default(DRAFT)
+  location       String?
+  startsAt       DateTime
+  endsAt         DateTime
+  saleOpensAt    DateTime?
+  saleClosesAt   DateTime?
+  redeemOpensAt  DateTime?
+  redeemClosesAt DateTime?
+  config         Json?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organizer      EventOrganizer      @relation(fields: [organizerId], references: [id])
+  contract       EventContract?
+  ticketTypes    EventTicketType[]
+  sectors        EventSector[]
+  seatHolds      EventSeatHold[]
+  products       EventProduct[]
+  orders         EventOrder[]
+  redemptions    EventRedemption[]
+  staff          EventStaff[]
+  cashSessions   EventCashSession[]
+  settlement     EventSettlement?
+
+  @@index([organizerId])
+  @@index([status])
+  @@index([startsAt])
+}
+
+// Exactly one contract per event instance (load-bearing @unique).
+model EventContract {
+  id          String              @id @default(cuid())
+  eventId     String              @unique
+  feeMode     EventContractFeeMode
+  fixedAmount Decimal?
+  percentage  Decimal?
+  notes       String?
+  signedAt    DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id])
+}
+
+model EventTicketType {
+  id            String          @id @default(cuid())
+  eventId       String
+  name          String
+  kind          EventTicketKind @default(GENERAL)
+  price         Decimal         @default(0)
+  cap           Int?
+  perOrderLimit Int?
+  remaining     Int?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  event   Event            @relation(fields: [eventId], references: [id])
+  tickets EventTicket[]
+  items   EventOrderItem[]
+
+  @@unique([eventId, name])
+  @@index([eventId])
+}
+
+model EventSector {
+  id        String          @id @default(cuid())
+  eventId   String
+  name      String
+  kind      EventSectorKind @default(SECTOR)
+  capacity  Int
+  occupied  Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  event     Event           @relation(fields: [eventId], references: [id])
+  seatHolds EventSeatHold[]
+  tickets   EventTicket[]
+
+  @@index([eventId])
+}
+
+// TTL-bound hold; expired holds are released by an explicit sweep.
+model EventSeatHold {
+  id        String   @id @default(cuid())
+  eventId   String
+  sectorId  String
+  qty       Int      @default(1)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  event  Event       @relation(fields: [eventId], references: [id])
+  sector EventSector @relation(fields: [sectorId], references: [id])
+
+  @@index([eventId])
+  @@index([expiresAt])
+}
+
+model EventProduct {
+  id              String   @id @default(cuid())
+  eventId         String
+  name            String
+  price           Decimal  @default(0)
+  stock           Int?
+  pendingDelivery Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  event      Event                   @relation(fields: [eventId], references: [id])
+  components EventProductComponent[] @relation("ComboComponents")
+  comboOf    EventProductComponent[] @relation("ComboParent")
+  items      EventOrderItem[]
+
+  @@index([eventId])
+}
+
+// Combo -> catalog items. Components draw from the SAME event stock.
+model EventProductComponent {
+  id          String   @id @default(cuid())
+  comboId     String
+  componentId String
+  qty         Int      @default(1)
+  createdAt   DateTime @default(now())
+
+  combo     EventProduct @relation("ComboParent", fields: [comboId], references: [id])
+  component EventProduct @relation("ComboComponents", fields: [componentId], references: [id])
+
+  @@unique([comboId, componentId])
+}
+
+model EventOrder {
+  id             String           @id @default(cuid())
+  eventId        String
+  idempotencyKey String           @unique
+  status         EventOrderStatus @default(PENDING)
+  total          Decimal          @default(0)
+  gateway        String?
+  gatewayRef     String?
+  buyerName      String?
+  buyerEmail     String?
+  buyerPhone     String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  event   Event            @relation(fields: [eventId], references: [id])
+  items   EventOrderItem[]
+  tickets EventTicket[]
+
+  @@index([eventId])
+  @@index([status])
+}
+
+model EventOrderItem {
+  id           String   @id @default(cuid())
+  orderId      String
+  ticketTypeId String?
+  productId    String?
+  qty          Int      @default(1)
+  unitPrice    Decimal  @default(0)
+  createdAt    DateTime @default(now())
+
+  order      EventOrder       @relation(fields: [orderId], references: [id])
+  ticketType EventTicketType? @relation(fields: [ticketTypeId], references: [id])
+  product    EventProduct?    @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+}
+
+model EventTicket {
+  id           String    @id @default(cuid())
+  orderId      String
+  ticketTypeId String
+  sectorId     String?
+  qrToken      String    @unique
+  redeemedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  order      EventOrder      @relation(fields: [orderId], references: [id])
+  ticketType EventTicketType @relation(fields: [ticketTypeId], references: [id])
+  sector     EventSector?    @relation(fields: [sectorId], references: [id])
+
+  @@index([orderId])
+  @@index([ticketTypeId])
+}
+
+// THE anti-double-redemption defense (design D3): inserted in a transaction,
+// the DB constraint — not application logic — arbitrates concurrent scans.
+model EventRedemption {
+  id        String              @id @default(cuid())
+  token     String
+  kind      EventRedemptionKind
+  eventId   String
+  staffId   String?
+  orderId   String?
+  createdAt DateTime            @default(now())
+
+  event Event       @relation(fields: [eventId], references: [id])
+  staff EventStaff? @relation(fields: [staffId], references: [id])
+
+  @@unique([token, kind])
+  @@index([eventId])
+}
+
+model EventStaff {
+  id           String          @id @default(cuid())
+  eventId      String
+  name         String
+  role         EventStaffRole
+  pinHash      String
+  pinExpiresAt DateTime
+  attempts     Int             @default(0)
+  validFrom    DateTime?
+  validTo      DateTime?
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  event          Event                @relation(fields: [eventId], references: [id])
+  redemptions    EventRedemption[]
+  cashSessions   EventCashSession[]
+
+  @@index([eventId])
+  @@index([role])
+}
+
+model EventCashSession {
+  id           String                 @id @default(cuid())
+  eventId      String
+  staffId      String
+  status       EventCashSessionStatus @default(OPEN)
+  openingCash  Decimal                @default(0)
+  closingCount Decimal?
+  openedAt     DateTime               @default(now())
+  closedAt     DateTime?
+
+  event Event       @relation(fields: [eventId], references: [id])
+  staff EventStaff  @relation(fields: [staffId], references: [id])
+
+  @@index([eventId])
+  @@index([status])
+}
+
+// Idempotent per event (@unique). Reads only its own event's records.
+model EventSettlement {
+  id                String   @id @default(cuid())
+  eventId           String   @unique
+  ticketsIssued     Int      @default(0)
+  ticketsRedeemed   Int      @default(0)
+  ticketsUnredeemed Int      @default(0)
+  soldQty           Int      @default(0)
+  deliveredQty      Int      @default(0)
+  countedCash       Decimal  @default(0)
+  recordedPosSales  Decimal  @default(0)
+  cashDiff          Decimal  @default(0)
+  revenue           Decimal  @default(0)
+  platformFee       Decimal  @default(0)
+  computedAt        DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id])
+
+  @@index([computedAt])
 }

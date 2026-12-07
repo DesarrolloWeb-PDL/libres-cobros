@@ -105,6 +105,26 @@ async function main() {
     });
   }
   console.log(`Site config keys ensured for institution ${club.slug}.`);
+
+  // Platform-level events feature gate (design D9). `clubId = null` rows are
+  // NOT covered by the `clubId_key` composite unique — PostgreSQL treats NULLs
+  // as distinct — so an upsert through findUnique would never match and every
+  // seed run would insert another row. Guard the write explicitly instead.
+  // Created OFF by default (proposal rollback plan) and left untouched when it
+  // already exists, so enabling the gate survives a re-seed.
+  const eventsGate = await prisma.siteConfig.findFirst({
+    where: { clubId: null, key: 'events_enabled' },
+    select: { id: true },
+  });
+
+  if (eventsGate) {
+    console.log('Platform events gate already present; value left untouched.');
+  } else {
+    await prisma.siteConfig.create({
+      data: { clubId: null, key: 'events_enabled', value: 'false' },
+    });
+    console.log('Platform events gate created (events_enabled = false, off by default).');
+  }
 }
 
 main()

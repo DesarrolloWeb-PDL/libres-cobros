@@ -1,0 +1,198 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { NextRequest } from 'next/server';
+import { createHmac } from 'node:crypto';
+
+const { mockPrisma, mockGetServerSession, mockCookies } = vi.hoisted(() => ({
+  mockPrisma: { siteConfig: { findFirst: vi.fn() } },
+  mockGetServerSession: vi.fn(),
+  mockCookies: vi.fn(),
+}));
+
+vi.mock('@/lib/db', () => ({ prisma: mockPrisma }));
+vi.mock('next-auth', () => ({ getServerSession: mockGetServerSession }));
+vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('next/headers', () => ({ cookies: mockCookies }));
+
+import {
+  EventAuthError,
+  requireEventGate,
+  requireEventOrganizer,
+  requireEventStaff,
+  createEventStaffSession,
+  verifyEventStaffSession,
+  EVENT_STAFF_SESSION_COOKIE,
+  type EventStaffContext,
+} from '@/lib/eventos/guard';
+
+const STAFF: EventStaffContext = {
+  kind: 'staff',
+  staffId: 'staff-1',
+  eventId: 'event-a',
+  role: 'PUERTA',
+};
+
+function gateOn(): void {
+  mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'true' });
+}
+
+function gateOff(): void {
+  mockPrisma.siteConfig.findFirst.mockResolvedValue(null);
+}
+
+function requestWithCookie(value?: string): NextRequest {
+  return {
+    cookies: {
+      get: (name: string) =>
+        name === EVENT_STAFF_SESSION_COOKIE && value ? { value } : undefined,
+    },
+    nextUrl: { searchParams: new URLSearchParams() },
+  } as unknown as NextRequest;
+}
+
+function expectAuthError(promise: Promise<unknown>, status: number): Promise<void> {
+  return promise.then(
+    () => {
+      throw new Error(`expected EventAuthError ${status} but the guard resolved`);
+    },
+    (err: unknown) => {
+      expect(err).toBeInstanceOf(EventAuthError);
+      expect((err as EventAuthError).status).toBe(status);
+    }
+  );
+}
+
+beforeEach(() => {
+  mockPrisma.siteConfig.findFirst.mockReset();
+  mockGetServerSession.mockReset();
+  mockCookies.mockReset();
+  mockCookies.mockResolvedValue({ get: () => undefined });
+  process.env.NEXTAUTH_SECRET = 'unit-test-secret';
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('gate composition (404)', () => {
+  it('requireEventGate throws 404 when the platform row is absent', async () => {
+    gateOff();
+    await expectAuthError(requireEventGate(), 404);
+  });
+
+  it('requireEventGate resolves when the flag is on', async () => {
+    gateOn();
+    await expect(requireEventGate()).resolves.toBeUndefined();
+  });
+
+  it('gate-off wins over an otherwise valid staff session (404, not 401/403)', async () => {
+    gateOff();
+    await expectAuthError(
+      requireEventStaff(requestWithCookie(createEventStaffSession(STAFF)), 'event-a'),
+      404
+    );
+  });
+
+  it('gate-off wins over an authenticated platform session (404)', async () => {
+    gateOff();
+    mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1' } });
+    await expectAuthError(requireEventOrganizer(requestWithCookie()), 404);
+  });
+});
+
+describe('requireEventOrganizer', () => {
+  it('throws 401 when there is no platform session', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue(null);
+    await expectAuthError(requireEventOrganizer(requestWithCookie()), 401);
+  });
+
+  it('throws 403 when no organizer is selected', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1' } });
+    await expectAuthError(requireEventOrganizer(requestWithCookie()), 403);
+  });
+
+  it('resolves an organizer from an explicit query param', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1' } });
+    const request = {
+      cookies: { get: () => undefined },
+      nextUrl: { searchParams: new URLSearchParams({ organizerId: 'org-9' }) },
+    } as unknown as NextRequest;
+
+    await expect(requireEventOrganizer(request)).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+});
+
+describe('requireEventStaff', () => {
+  it('throws 401 when no staff session cookie is present', async () => {
+    gateOn();
+    await expectAuthError(requireEventStaff(requestWithCookie(), 'event-a'), 401);
+  });
+
+  it('throws 401 when the token is tampered with', async () => {
+    gateOn();
+    const forged = `${createEventStaffSession(STAFF).slice(0, -3)}aaa`;
+    await expectAuthError(requireEventStaff(requestWithCookie(forged), 'event-a'), 401);
+  });
+
+  it('throws 403 when the session belongs to a different event', async () => {
+    gateOn();
+    const token = createEventStaffSession(STAFF);
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-b'), 403);
+  });
+
+  it('throws 403 when the role does not match the required role', async () => {
+    gateOn();
+    const token = createEventStaffSession(STAFF);
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a', 'CAJA'), 403);
+  });
+
+  it('resolves the context when event and role match', async () => {
+    gateOn();
+    const token = createEventStaffSession(STAFF);
+    await expect(
+      requireEventStaff(requestWithCookie(token), 'event-a', 'PUERTA')
+    ).resolves.toEqual(STAFF);
+  });
+});
+
+describe('signed staff session', () => {
+  it('round-trips a valid session', () => {
+    expect(verifyEventStaffSession(createEventStaffSession(STAFF))).toEqual(STAFF);
+  });
+
+  it('rejects a tampered payload', () => {
+    const token = createEventStaffSession(STAFF);
+    const [body, sig] = [token.slice(0, token.lastIndexOf('.')), token.slice(token.lastIndexOf('.') + 1)];
+    const evil = Buffer.from(
+      JSON.stringify({ ...STAFF, role: 'CAJA', exp: Math.floor(Date.now() / 1000) + 60 })
+    ).toString('base64url');
+    expect(verifyEventStaffSession(`${evil}.${sig}`)).toBeNull();
+    expect(verifyEventStaffSession(`${body}.not-a-signature`)).toBeNull();
+  });
+
+  it('rejects an expired session', () => {
+    const token = createEventStaffSession(STAFF); // valid for 8h from "now"
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 9 * 60 * 60 * 1000); // jump past its expiry
+    expect(verifyEventStaffSession(token)).toBeNull();
+  });
+
+  it('rejects a token with an unknown role', () => {
+    const payload = { ...STAFF, role: 'ADMIN', exp: Math.floor(Date.now() / 1000) + 60 };
+    const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = createHmac('sha256', 'unit-test-secret').update(body).digest('base64url');
+    expect(verifyEventStaffSession(`${body}.${sig}`)).toBeNull();
+  });
+
+  it('rejects empty and malformed tokens', () => {
+    expect(verifyEventStaffSession(undefined)).toBeNull();
+    expect(verifyEventStaffSession(null)).toBeNull();
+    expect(verifyEventStaffSession('')).toBeNull();
+    expect(verifyEventStaffSession('no-dot-here')).toBeNull();
+  });
+});
