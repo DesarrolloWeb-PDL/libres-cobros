@@ -20,9 +20,12 @@ import { isEventsEnabled } from '@/lib/eventos/gate';
  *
  * OWNERSHIP ACROSS PHASES
  *   Phase 1 (this file): error contract, gate composition (404), session
- *     presence (401), role/event mismatch (403), signed staff session format.
- *   Phase 2 task 2.1: organizer selection + authorization wiring.
- *   Phase 3 task 3.3: staff login endpoint and per-request DB revalidation.
+ *     presence (401), role/event mismatch (403), signed staff session format,
+ *     organizer ownership, and per-request revalidation of the staff row
+ *     (revocation = row change).
+ *   Phase 2 task 2.1: organizer ABM endpoints.
+ *   Phase 3 task 3.2/3.3: the staff login endpoint that ISSUES the cookie
+ *     (the verification side is already here).
  *   Phase 3 task 3.4: the role matrix (which endpoints each role may reach).
  *
  * FOR EVERY FUTURE EVENT ROUTE: map a 404 `EventAuthError` to a PLAIN
@@ -221,6 +224,33 @@ export async function requireEventStaff(
 
   if (context.eventId !== eventId) {
     throw new EventAuthError(403, 'Forbidden for this event');
+  }
+
+  // Revalidate against the `EventStaff` row on EVERY request (spec STA-3):
+  // revocation is a row change, so a live token must die when the assignment
+  // does — deactivation, expiry of the validity window, or a changed event/role
+  // all invalidate an otherwise well-formed session.
+  const staff = await prisma.eventStaff.findUnique({
+    where: { id: context.staffId },
+    select: { id: true, eventId: true, role: true, active: true, validFrom: true, validTo: true },
+  });
+
+  if (!staff || staff.eventId !== context.eventId) {
+    throw new EventAuthError(401, 'Not authenticated');
+  }
+
+  const now = Date.now();
+  if (!staff.active) {
+    throw new EventAuthError(403, 'Forbidden for this role');
+  }
+  if (staff.validFrom && now < staff.validFrom.getTime()) {
+    throw new EventAuthError(403, 'Forbidden for this role');
+  }
+  if (staff.validTo && now > staff.validTo.getTime()) {
+    throw new EventAuthError(403, 'Forbidden for this role');
+  }
+  if (staff.role !== context.role) {
+    throw new EventAuthError(403, 'Forbidden for this role');
   }
 
   if (requiredRole && context.role !== requiredRole) {

@@ -783,7 +783,6 @@ model EventTicket {
   ticketTypeId String
   sectorId     String?
   qrToken      String    @unique
-  redeemedAt   DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -791,6 +790,12 @@ model EventTicket {
   order      EventOrder       @relation(fields: [eventId, orderId], references: [eventId, id])
   ticketType EventTicketType  @relation(fields: [eventId, ticketTypeId], references: [eventId, id])
   sector     EventSector?     @relation(fields: [eventId, sectorId], references: [eventId, id])
+
+  // Redemption state lives ONLY in `EventRedemption` (design D3). There is no
+  // `redeemedAt` here on purpose: a second copy of the same fact could drift
+  // from the constraint that is the actual anti-double-redemption defense.
+  // "Redeemed" is answered by `EXISTS (EventRedemption WHERE token = qrToken)`,
+  // and its timestamp is `EventRedemption.createdAt`.
 
   @@index([eventId])
   @@index([orderId])

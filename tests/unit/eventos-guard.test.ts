@@ -6,6 +6,7 @@ const { mockPrisma, mockGetServerSession, mockCookies } = vi.hoisted(() => ({
   mockPrisma: {
     siteConfig: { findFirst: vi.fn() },
     eventOrganizer: { findUnique: vi.fn() },
+    eventStaff: { findUnique: vi.fn() },
   },
   mockGetServerSession: vi.fn(),
   mockCookies: vi.fn(),
@@ -195,6 +196,20 @@ describe('requireEventOrganizer', () => {
 });
 
 describe('requireEventStaff', () => {
+  const activeRow = {
+    id: 'staff-1',
+    eventId: 'event-a',
+    role: 'PUERTA',
+    active: true,
+    validFrom: null,
+    validTo: null,
+  };
+
+  beforeEach(() => {
+    mockPrisma.eventStaff.findUnique.mockReset();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue(activeRow);
+  });
+
   it('throws 401 when no staff session cookie is present', async () => {
     gateOn();
     await expectAuthError(requireEventStaff(requestWithCookie(), 'event-a'), 401);
@@ -224,6 +239,56 @@ describe('requireEventStaff', () => {
     await expect(
       requireEventStaff(requestWithCookie(token), 'event-a', 'PUERTA')
     ).resolves.toEqual(STAFF);
+  });
+
+  it('rejects a session whose staff row no longer exists (revocation)', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue(null);
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 401);
+  });
+
+  it('rejects a deactivated staff member even with a live token', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({ ...activeRow, active: false });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 403);
+  });
+
+  it('rejects a session outside the assignment validity window', async () => {
+    gateOn();
+    const past = new Date(Date.now() - 60_000);
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({ ...activeRow, validTo: past });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 403);
+  });
+
+  it('rejects a session issued before the assignment becomes valid', async () => {
+    gateOn();
+    const future = new Date(Date.now() + 60_000);
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({ ...activeRow, validFrom: future });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 403);
+  });
+
+  it('rejects a token whose role no longer matches the row (role changed)', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({ ...activeRow, role: 'CANTINA' });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 403);
+  });
+
+  it('rejects a row that was moved to another event', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({ ...activeRow, eventId: 'event-z' });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 401);
   });
 });
 

@@ -58,7 +58,7 @@ Two nullable roots would push the XOR rule into application code where it can ro
 **Decision:** Every redemption is an `EventRedemption` row inserted inside a transaction, guarded by `@@unique([token, kind])`. The constraint — not application logic — is the sole arbiter against double use, including two doors or two POS stations acting simultaneously.
 
 **Alternatives considered:**
-1. Application-level "check then insert" (read `redeemedAt`, then write) — rejected: the read and the write are not atomic across instances; both doors can pass the pre-check.
+1. Application-level "check then insert" (read a redeemed flag on the ticket, then write) — rejected: the read and the write are not atomic across instances; both doors can pass the pre-check.
 2. Redis/central lock or shared rate limiter as the arbiter — rejected: not available in this deployment, and `src/lib/rate-limit.ts` is an in-memory `Map` per serverless instance (its own header comment states memory is not shared across instances/deploys). It is a UX throttle only, **never** a fraud control.
 3. Row lock (`SELECT ... FOR UPDATE`) on the ticket — rejected as the *defense*: it still serializes correctly only if every path uses it; the unique constraint holds even if a code path forgets.
 
@@ -192,7 +192,7 @@ sequenceDiagram
             A-->>A: transaction rolls back (no rows)
             A-->>S: 409 already redeemed
         else first to commit
-            DB->>DB: UPDATE EventTicket.redeemedAt (same transaction)
+            DB->>DB: INSERT EventRedemption (the only redemption record)
             DB-->>A: COMMIT
             A-->>S: 200 redeemed
         end
@@ -323,7 +323,7 @@ All models are additive; enums are new. `Decimal` marks every money field (D7).
 | `EventProduct` | `name`, `price Decimal`, `stock?`, `pendingDelivery?` | `eventId → Event`; `stock` and `pendingDelivery` both guarded by `gte` conditional updates (**load-bearing**); supporting `EventProductComponent` for combos (each component decremented from the same event's stock) |
 | `EventOrder` | `status` (`PENDING\|PAID\|CANCELLED`), `total Decimal`, `gateway`, `gatewayRef`, `redemptionToken?` (POS orders) | `idempotencyKey @unique` (**load-bearing**: webhook re-delivery cannot double-confirm); `eventId → Event`; own orders — no `Payment` row |
 | `EventOrderItem` | `qty`, `unitPrice Decimal`, `ticketTypeId?`, `productId?` | `orderId → EventOrder`; sums stay `Decimal` |
-| `EventTicket` | `ticketTypeId`, `orderId`, `qrToken`, `redeemedAt?` | `qrToken @unique` (**load-bearing**: one QR per ticket); payload = signed HMAC(`ticketId`, `eventId`, nonce), no PII |
+| `EventTicket` | `ticketTypeId`, `orderId`, `qrToken` | `qrToken @unique` (**load-bearing**: one QR per ticket); payload = signed HMAC(`ticketId`, `eventId`, nonce), no PII. **No redemption field** — `EventRedemption` is the single source of truth, so a second copy of the same fact cannot drift from the constraint |
 | `EventRedemption` | `token`, `kind` (`ENTRY\|DELIVERY`), `eventId`, `staffId?`, `orderId?`, `createdAt` | `@@unique([token, kind])` (**load-bearing**: THE anti-double-redemption defense; inserted in a transaction; `ENTRY` does not satisfy `DELIVERY`) |
 | `EventStaff` | `role` (`PUERTA\|CAJA\|CANTINA`), `pinHash` (SHA-256), `pinExpiresAt`, `attempts`, `validFrom/validTo` | `eventId → Event`; `AdminRole` enum untouched; sessions are short-lived signed cookies revalidated against this row per request (revocation = row change) |
 | `EventCashSession` | `status` (`OPEN\|CLOSED`), `openingCash Decimal`, `closingCount? Decimal`, `closedAt?`, `openedBy/staff` | `eventId → Event` (never spans events); CAJA-only open/close/count; closed session rejects sales; **any** open session blocks settlement |
