@@ -633,9 +633,14 @@ model EventTicketType {
   name          String
   kind          EventTicketKind @default(GENERAL)
   price         Decimal         @default(0)
+  // Published cap, display/validation metadata only. NOT the guard column.
   cap           Int?
   perOrderLimit Int?
-  remaining     Int?
+  // Load-bearing guard column (design D4): the ONLY write path is a
+  // conditional `updateMany ... remaining >= qty`. It is deliberately
+  // NON-NULL — a NULL would never satisfy `>= qty` in SQL and would make the
+  // type silently unsellable. Creation MUST initialise it from `cap`.
+  remaining     Int             @default(0)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -681,14 +686,20 @@ model EventSeatHold {
 }
 
 model EventProduct {
-  id              String   @id @default(cuid())
-  eventId         String
-  name            String
-  price           Decimal  @default(0)
-  stock           Int?
-  pendingDelivery Int      @default(0)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id        String   @id @default(cuid())
+  eventId   String
+  name      String
+  price     Decimal  @default(0)
+  // Load-bearing guard column (design D4): the ONLY write path is a
+  // conditional `updateMany ... stock >= qty`. Deliberately NON-NULL — a NULL
+  // would never satisfy `>= qty` in SQL and the product would be silently
+  // unsellable. Cantina goods are always finite, so 0 means "agotado".
+  stock     Int      @default(0)
+  // Second guarded pool: incremented when a DELIVERY sale is recorded,
+  // decremented at handover. Never decremented twice (design + spec D4).
+  pendingDelivery Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   event      Event                   @relation(fields: [eventId], references: [id])
   components EventProductComponent[] @relation("ComboComponents")

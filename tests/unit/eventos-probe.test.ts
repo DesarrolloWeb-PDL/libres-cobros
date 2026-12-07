@@ -87,4 +87,14 @@ describe('GET /api/eventos/probe', () => {
     expect(response.status).toBe(200);
     expect(body.data.staff).toBeNull();
   });
+
+  it('maps an unexpected failure to 500 without leaking internals', async () => {
+    mockPrisma.siteConfig.findFirst.mockRejectedValue(new Error('connection refused'));
+
+    const response = await GET(request());
+    const body = await response.json();
+
+    expect(response.status).toBe(500);
+    expect(JSON.stringify(body)).not.toMatch(/connection refused/);
+  });
 });

@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/db';
 import { isEventsEnabled } from '@/lib/eventos/gate';
 
 /**
@@ -148,10 +149,17 @@ export async function requireEventGate(): Promise<void> {
 
 /**
  * Organizer context for management routes.
- * 404 gate off -> 401 no platform session -> 403 no organizer selected.
+ * 404 gate off -> 401 no platform session -> 403 missing or foreign organizer.
  *
- * Selection only. Which organizers a given session may manage is wired in
- * Phase 2 (task 2.1); this method intentionally carries no institution logic.
+ * OWNERSHIP (closes the gap the Phase 1 verifier flagged): the selected
+ * organizer must belong to the caller. This compares `EventOrganizer.clubId`
+ * — the organizer's OWN foreign key — against `session.user.institutionId`.
+ * It deliberately performs NO `prisma.club` query, never reads `Club.status`,
+ * never touches `active_institution_id`, and never reads `AdminRole`, so
+ * task 2.1's "no club query" and design D1's "clubId is never an auth query
+ * source" both still hold: authorization resolves inside the events domain.
+ *
+ * A session with no institution (platform-level) may manage any organizer.
  */
 export async function requireEventOrganizer(request?: NextRequest): Promise<EventOrganizerContext> {
   await requireEventGate();
@@ -161,14 +169,31 @@ export async function requireEventOrganizer(request?: NextRequest): Promise<Even
     throw new EventAuthError(401, 'Not authenticated');
   }
 
-  const explicit = request?.nextUrl.searchParams.get('organizerId');
-  if (explicit) return { kind: 'organizer', organizerId: explicit };
-
   const store = await cookies();
-  const fromCookie = store.get(EVENT_ORGANIZER_COOKIE)?.value;
-  if (fromCookie) return { kind: 'organizer', organizerId: fromCookie };
+  const selected =
+    request?.nextUrl.searchParams.get('organizerId') ??
+    store.get(EVENT_ORGANIZER_COOKIE)?.value ??
+    null;
 
-  throw new EventAuthError(403, 'No event organizer selected');
+  if (!selected) {
+    throw new EventAuthError(403, 'No event organizer selected');
+  }
+
+  const organizer = await prisma.eventOrganizer.findUnique({
+    where: { id: selected },
+    select: { id: true, clubId: true },
+  });
+
+  if (!organizer) {
+    throw new EventAuthError(403, 'Forbidden');
+  }
+
+  const institutionId = session.user.institutionId ?? null;
+  if (institutionId && organizer.clubId !== institutionId) {
+    throw new EventAuthError(403, 'Forbidden');
+  }
+
+  return { kind: 'organizer', organizerId: organizer.id };
 }
 
 /**

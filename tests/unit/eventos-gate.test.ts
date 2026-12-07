@@ -10,7 +10,7 @@ const { mockPrisma } = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({ prisma: mockPrisma }));
 
-import { isEventsEnabled, isEventsEnabledValue, EVENTS_ENABLED_KEY } from '@/lib/eventos/gate';
+import { isEventsEnabled, isEventsEnabledValue, EVENTS_ENABLED_KEY, ensureEventsGateRow } from '@/lib/eventos/gate';
 
 describe('isEventsEnabled (DB read)', () => {
   beforeEach(() => {
@@ -59,7 +59,81 @@ describe('isEventsEnabled (DB read)', () => {
     await isEventsEnabled();
 
     expect(mockPrisma.siteConfig.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { updatedAt: 'desc' } })
+      expect.objectContaining({
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      })
+    );
+  });
+});
+
+describe('ensureEventsGateRow (seed idempotency)', () => {
+  function store(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      siteConfig: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({}),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        ...overrides,
+      },
+    };
+  }
+
+  it('creates exactly one row when none exists', async () => {
+    const client = store();
+
+    await expect(ensureEventsGateRow(client)).resolves.toBe('created');
+
+    expect(client.siteConfig.create).toHaveBeenCalledTimes(1);
+    expect(client.siteConfig.create).toHaveBeenCalledWith({
+      data: { clubId: null, key: EVENTS_ENABLED_KEY, value: 'false' },
+    });
+    expect(client.siteConfig.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('does not create a second row when one already exists', async () => {
+    const client = store({ findFirst: vi.fn().mockResolvedValue({ id: 'row-1' }) });
+
+    await expect(ensureEventsGateRow(client)).resolves.toBe('present');
+
+    expect(client.siteConfig.create).not.toHaveBeenCalled();
+    expect(client.siteConfig.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('never overwrites an operator-enabled value on re-seed', async () => {
+    const client = store({ findFirst: vi.fn().mockResolvedValue({ id: 'row-1' }) });
+
+    await ensureEventsGateRow(client);
+
+    // Only findFirst/findMany/deleteMany are reachable; no update/create path
+    // exists that could flip 'true' back to 'false'.
+    expect(client.siteConfig.create).not.toHaveBeenCalled();
+  });
+
+  it('collapses duplicate platform rows', async () => {
+    const client = store({
+      findFirst: vi.fn().mockResolvedValue({ id: 'row-1' }),
+      findMany: vi.fn().mockResolvedValue([{ id: 'row-2' }, { id: 'row-3' }]),
+    });
+
+    await expect(ensureEventsGateRow(client)).resolves.toBe('present');
+
+    expect(client.siteConfig.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['row-2', 'row-3'] } },
+    });
+    expect(client.siteConfig.create).not.toHaveBeenCalled();
+  });
+
+  it('scopes every read and write to the platform row', async () => {
+    const client = store({ findFirst: vi.fn().mockResolvedValue({ id: 'row-1' }) });
+
+    await ensureEventsGateRow(client);
+
+    expect(client.siteConfig.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { clubId: null, key: EVENTS_ENABLED_KEY } })
+    );
+    expect(client.siteConfig.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ clubId: null }) })
     );
   });
 });

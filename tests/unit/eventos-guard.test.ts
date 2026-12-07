@@ -3,7 +3,10 @@ import type { NextRequest } from 'next/server';
 import { createHmac } from 'node:crypto';
 
 const { mockPrisma, mockGetServerSession, mockCookies } = vi.hoisted(() => ({
-  mockPrisma: { siteConfig: { findFirst: vi.fn() } },
+  mockPrisma: {
+    siteConfig: { findFirst: vi.fn() },
+    eventOrganizer: { findUnique: vi.fn() },
+  },
   mockGetServerSession: vi.fn(),
   mockCookies: vi.fn(),
 }));
@@ -100,6 +103,25 @@ describe('gate composition (404)', () => {
 });
 
 describe('requireEventOrganizer', () => {
+  beforeEach(() => {
+    mockPrisma.eventOrganizer.findUnique.mockReset();
+  });
+
+  function session(institutionId: string | null): void {
+    mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1', institutionId } });
+  }
+
+  function organizer(clubId: string | null): void {
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-9', clubId });
+  }
+
+  function withOrganizerParam(): NextRequest {
+    return {
+      cookies: { get: () => undefined },
+      nextUrl: { searchParams: new URLSearchParams({ organizerId: 'org-9' }) },
+    } as unknown as NextRequest;
+  }
+
   it('throws 401 when there is no platform session', async () => {
     gateOn();
     mockGetServerSession.mockResolvedValue(null);
@@ -108,22 +130,67 @@ describe('requireEventOrganizer', () => {
 
   it('throws 403 when no organizer is selected', async () => {
     gateOn();
-    mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1' } });
+    session(null);
     await expectAuthError(requireEventOrganizer(requestWithCookie()), 403);
+    expect(mockPrisma.eventOrganizer.findUnique).not.toHaveBeenCalled();
   });
 
-  it('resolves an organizer from an explicit query param', async () => {
+  it('throws 403 when the selected organizer does not exist', async () => {
     gateOn();
-    mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1' } });
-    const request = {
-      cookies: { get: () => undefined },
-      nextUrl: { searchParams: new URLSearchParams({ organizerId: 'org-9' }) },
-    } as unknown as NextRequest;
+    session(null);
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue(null);
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
 
-    await expect(requireEventOrganizer(request)).resolves.toEqual({
+  it('allows an institution admin over its OWN organizer', async () => {
+    gateOn();
+    session('club-1');
+    organizer('club-1');
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
       kind: 'organizer',
       organizerId: 'org-9',
     });
+  });
+
+  it('denies an institution admin over a FOREIGN organizer', async () => {
+    gateOn();
+    session('club-1');
+    organizer('club-2');
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  it('allows a platform session (no institution) over any organizer', async () => {
+    gateOn();
+    session(null);
+    organizer('whatever-club');
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+
+  it('denies an institution admin over a standalone organizer (clubId null)', async () => {
+    gateOn();
+    session('club-1');
+    organizer(null);
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  it('never queries the Club table for authorization', async () => {
+    gateOn();
+    session('club-1');
+    organizer('club-1');
+
+    await requireEventOrganizer(withOrganizerParam());
+
+    expect(mockPrisma).not.toHaveProperty('club');
+    expect(mockPrisma.eventOrganizer.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'org-9' } })
+    );
   });
 });
 
