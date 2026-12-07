@@ -380,15 +380,16 @@ model AdminUser {
 
 // Platform SaaS subscription billing (institution -> platform)
 model SaasPlan {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  minMembers  Int
-  maxMembers  Int
-  priceArs    Float    @default(0)
-  highlight   Boolean  @default(false)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String   @unique
+  minMembers     Int
+  maxMembers     Int
+  priceArs       Float    @default(0)
+  maxInstitutions Int?
+  highlight      Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   subscriptions  SaasSubscription[]
   pendingSubscriptions SaasSubscription[] @relation("PendingSaasPlan")
