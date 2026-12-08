@@ -266,3 +266,22 @@ export const CheckoutCreateSchema = z
   });
 
 export type CheckoutCreateInput = z.infer<typeof CheckoutCreateSchema>;
+
+/**
+ * Door redemption (tasks 4.6–4.7 / specs TIC-5 + TIC-6).
+ *
+ * `eventId` travels in the body because the redemption route has no `[id]`
+ * segment; `requireEventStaff` matches it against the staff session's own
+ * event on every request (STA-4), so a payload cannot address another
+ * event's door.
+ *
+ * `token` is the raw QR string — verified by HMAC in `verifyTicketToken`,
+ * never parsed as JSON here. The length cap keeps a hostile body from being
+ * fed to the HMAC and the base64 decoder.
+ */
+export const RedemptionCreateSchema = z.object({
+  eventId: z.string().min(1, 'Evento requerido'),
+  token: z.string().min(1, 'Token requerido').max(4096, 'Token demasiado largo'),
+});
+
+export type RedemptionCreateInput = z.infer<typeof RedemptionCreateSchema>;
