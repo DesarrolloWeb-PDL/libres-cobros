@@ -66,6 +66,59 @@ export interface EventStaffContext {
 
 export type EventContext = EventOrganizerContext | EventStaffContext;
 
+/**
+ * Platform/institution session WITHOUT an organizer selection yet.
+ *
+ * Needed by the endpoints that list or create organizers: requiring a
+ * selection there would be circular (you select an organizer by listing them).
+ * Returns the session's own institution scope — `null` means platform level.
+ *
+ * Reads `session.user.institutionId` only; never queries `Club`, never reads
+ * `Club.status`, never touches `active_institution_id` (design D1).
+ */
+export interface EventAdminContext {
+  kind: 'admin';
+  institutionId: string | null;
+}
+
+export async function requireEventAdmin(): Promise<EventAdminContext> {
+  await requireEventGate();
+
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    throw new EventAuthError(401, 'Not authenticated');
+  }
+
+  return { kind: 'admin', institutionId: session.user.institutionId ?? null };
+}
+
+/**
+ * Resolves the organizer context AND verifies the requested event belongs to
+ * it. Returns the event row so callers do not read it twice.
+ *
+ * 404 gate off -> 401 no session -> 403 missing/foreign organizer -> 404 unknown
+ * event (an event outside the caller's scope is reported as absent rather than
+ * forbidden, so the API does not disclose that it exists).
+ */
+export async function requireOwnedEvent(
+  request: NextRequest | undefined,
+  eventId: string,
+  select: Record<string, boolean>
+): Promise<{ organizerId: string; event: Record<string, unknown> }> {
+  const context = await requireEventOrganizer(request);
+
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { id: true, organizerId: true, ...select },
+  });
+
+  if (!event || event.organizerId !== context.organizerId) {
+    throw new EventAuthError(404, 'Not found');
+  }
+
+  return { organizerId: context.organizerId, event };
+}
+
 // ---------------------------------------------------------------------------
 // Signed staff session (payload + HMAC). The login endpoint that ISSUES this
 // lands in Phase 3 (task 3.2/3.3); the guard only verifies it here.
