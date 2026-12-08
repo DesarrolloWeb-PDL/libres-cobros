@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UNCAPPED_REMAINING } from '@/lib/eventos/stock';
 
 /**
  * Validation for the event-management surface (tasks 2.1 / 2.2 / 2.4).
@@ -154,3 +155,61 @@ export function validationDetail(error: z.ZodError): string {
     ? `${first.path.join('.')}: ${first.message}`
     : first.message;
 }
+
+/**
+ * Ticket types (task 4.1 / spec TIC-1).
+ *
+ * `cap` and `perOrderLimit` are OPTIONAL because TIC-1 defines both as
+ * optional: a missing cap means "no cap", never a validation error. In an
+ * update, `null` explicitly REMOVES the cap while `undefined` leaves the
+ * stored value alone.
+ *
+ * `price` travels as a non-negative JS number and is stored by Prisma as
+ * `Decimal` (design D7). This file never does money arithmetic, so no
+ * floating-point drift can be introduced between the wire and the column.
+ *
+ * `cap` is capped at the INT4 ceiling (the uncapped stand-in used by
+ * `initialRemainingData`): Prisma `Int` columns cannot hold more, and a cap
+ * above the ceiling could never be reached by the guarded moves anyway.
+ */
+export const TicketTypeCreateSchema = z.object({
+  name: z.string().min(1, 'Nombre requerido'),
+  kind: z.enum(['GENERAL', 'ANTICIPADA', 'CORTESIA']),
+  price: z.number().min(0, 'Precio inválido'),
+  cap: z
+    .number()
+    .int('El cap debe ser un número entero')
+    .min(1, 'El cap debe ser al menos 1')
+    .max(UNCAPPED_REMAINING, 'El cap supera el máximo permitido')
+    .nullable()
+    .optional(),
+  perOrderLimit: z
+    .number()
+    .int('El límite por compra debe ser un número entero')
+    .min(1, 'El límite por compra debe ser al menos 1')
+    .nullable()
+    .optional(),
+});
+
+export type TicketTypeCreateInput = z.infer<typeof TicketTypeCreateSchema>;
+
+/** Partial update; `kind` is immutable once the type exists. */
+export const TicketTypeUpdateSchema = z.object({
+  name: z.string().min(1, 'Nombre requerido').optional(),
+  price: z.number().min(0, 'Precio inválido').optional(),
+  cap: z
+    .number()
+    .int('El cap debe ser un número entero')
+    .min(1, 'El cap debe ser al menos 1')
+    .max(UNCAPPED_REMAINING, 'El cap supera el máximo permitido')
+    .nullable()
+    .optional(),
+  perOrderLimit: z
+    .number()
+    .int('El límite por compra debe ser un número entero')
+    .min(1, 'El límite por compra debe ser al menos 1')
+    .nullable()
+    .optional(),
+});
+
+export type TicketTypeUpdateInput = z.infer<typeof TicketTypeUpdateSchema>;
