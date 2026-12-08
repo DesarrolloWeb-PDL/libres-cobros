@@ -213,3 +213,56 @@ export const TicketTypeUpdateSchema = z.object({
 });
 
 export type TicketTypeUpdateInput = z.infer<typeof TicketTypeUpdateSchema>;
+
+/**
+ * Public checkout (task 4.3 / spec TIC-3).
+ *
+ * `event` accepts the event id OR its slug — the public catalog addresses
+ * events by slug. `gateway` defaults to Mercado Pago and mirrors the
+ * `EventGateway` enum. `idempotencyKey` is OPTIONAL and client-generated:
+ * a retry with the same key maps onto the SAME `EventOrder` (whose column is
+ * `@unique`) instead of holding the cap twice; the server generates a key
+ * when the buyer's client does not send one.
+ *
+ * Duplicate ticket-type lines are rejected rather than merged: merging would
+ * silently change what the per-order limit is measured against.
+ *
+ * Money never travels through this schema: `qty` is a plain integer and the
+ * unit price is read from the column, so no float can enter on the wire.
+ */
+export const CheckoutItemSchema = z.object({
+  ticketTypeId: z.string().min(1, 'Tipo de entrada requerido'),
+  qty: z.number().int('Cantidad inválida').min(1, 'Cantidad inválida'),
+});
+
+export type CheckoutItemInput = z.infer<typeof CheckoutItemSchema>;
+
+export const CheckoutCreateSchema = z
+  .object({
+    event: z.string().min(1, 'Evento requerido'),
+    gateway: z.enum(['MERCADOPAGO', 'STRIPE']).default('MERCADOPAGO'),
+    idempotencyKey: z.string().min(8, 'Clave de idempotencia demasiado corta').max(128).optional(),
+    items: z.array(CheckoutItemSchema).min(1, 'Sin entradas para comprar'),
+    buyer: z
+      .object({
+        name: z.string().min(1, 'Nombre requerido'),
+        email: z.string().email('Email inválido'),
+        phone: z.string().optional(),
+      })
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.items.forEach((item, index) => {
+      if (seen.has(item.ticketTypeId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', index, 'ticketTypeId'],
+          message: 'Tipo de entrada duplicado',
+        });
+      }
+      seen.add(item.ticketTypeId);
+    });
+  });
+
+export type CheckoutCreateInput = z.infer<typeof CheckoutCreateSchema>;

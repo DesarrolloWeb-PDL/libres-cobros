@@ -1,0 +1,512 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { NextRequest } from 'next/server';
+import { encryptGatewaySecret } from '@/lib/eventos/gateway-credentials';
+import { verifyTicketToken } from '@/lib/eventos/qr';
+
+const {
+  mockPrisma,
+  mockGetServerSession,
+  mockCookies,
+  mockVerifyMpSignature,
+  mockGetMpPayment,
+  mockVerifyStripeSignature,
+  mockSendEmail,
+  mockGetPlatformSiteConfigValue,
+  mockQrToDataUrl,
+} = vi.hoisted(() => ({
+  mockPrisma: {
+    siteConfig: { findFirst: vi.fn() },
+    event: { findUnique: vi.fn() },
+    eventOrder: { findUnique: vi.fn(), updateMany: vi.fn() },
+    eventTicket: { createMany: vi.fn(), findMany: vi.fn() },
+    eventGatewayCredential: { findUnique: vi.fn() },
+    // Fee-domain delegates: present ONLY to prove they are never touched.
+    payment: { create: vi.fn(), update: vi.fn() },
+    fee: { create: vi.fn() },
+    commission: { create: vi.fn() },
+    monthlyClosing: { create: vi.fn() },
+    $transaction: vi.fn(),
+  },
+  mockGetServerSession: vi.fn(),
+  mockCookies: vi.fn(),
+  mockVerifyMpSignature: vi.fn(),
+  mockGetMpPayment: vi.fn(),
+  mockVerifyStripeSignature: vi.fn(),
+  mockSendEmail: vi.fn(),
+  mockGetPlatformSiteConfigValue: vi.fn(),
+  mockQrToDataUrl: vi.fn(),
+}));
+
+vi.mock('@/lib/db', () => ({ prisma: mockPrisma }));
+vi.mock('next-auth', () => ({ getServerSession: mockGetServerSession }));
+vi.mock('@/lib/auth', () => ({ authOptions: {} }));
+vi.mock('next/headers', () => ({ cookies: mockCookies }));
+// Gateway libraries are MOCKED: no Mercado Pago / Stripe sandbox credentials
+// exist in this environment, so signature verification and payment lookups
+// are stubbed rather than live (see verification notes).
+vi.mock('@/lib/mercadopago', () => ({
+  createMercadoPagoPreference: vi.fn(),
+  getMercadoPagoPayment: mockGetMpPayment,
+  verifyMercadoPagoWebhook: mockVerifyMpSignature,
+}));
+vi.mock('@/lib/stripe', () => ({
+  createStripeCheckoutSession: vi.fn(),
+  verifyStripeWebhook: mockVerifyStripeSignature,
+}));
+// Email transport and QR rendering are mocked; the SIGNING (qr.ts) is real.
+vi.mock('@/lib/email', () => ({ sendEmail: mockSendEmail }));
+vi.mock('qrcode', () => ({ default: { toDataURL: mockQrToDataUrl } }));
+// Email configuration comes from the PLATFORM-level SiteConfig keys.
+vi.mock('@/lib/site-config', () => ({
+  getPlatformSiteConfigValue: mockGetPlatformSiteConfigValue,
+  getPlatformSiteConfigValues: vi.fn(),
+  getClubSiteConfigValues: vi.fn(),
+  getInstitutionSiteConfigValue: vi.fn(),
+  getInstitutionSiteConfigValues: vi.fn(),
+}));
+
+import { POST as mpWebhook } from '@/app/api/webhooks/eventos/mercadopago/route';
+import { POST as stripeWebhook } from '@/app/api/webhooks/eventos/stripe/route';
+
+interface OrderRow {
+  id: string;
+  eventId: string;
+  status: 'PENDING' | 'PAID' | 'CANCELLED';
+  buyerEmail: string | null;
+  items: Array<{ ticketTypeId: string | null; qty: number }>;
+  event: { name: string; slug: string };
+}
+
+interface TicketRow {
+  id: string;
+  eventId: string;
+  orderId: string;
+  ticketTypeId: string;
+  qrToken: string;
+}
+
+let orders: OrderRow[] = [];
+let tickets: TicketRow[] = [];
+
+function seedOrder(overrides: Partial<OrderRow> = {}): OrderRow {
+  const order: OrderRow = {
+    id: 'order-1',
+    eventId: 'e1',
+    status: 'PENDING',
+    buyerEmail: 'ana@example.com',
+    items: [{ ticketTypeId: 'tt-1', qty: 2 }],
+    event: { name: 'Mi Fiesta', slug: 'mi-fiesta' },
+    ...overrides,
+  };
+  orders.push(order);
+  return order;
+}
+
+function request(options: {
+  path?: string;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: string;
+}): NextRequest {
+  const url = new URL(`http://localhost${options.path ?? '/api/webhooks/eventos/mercadopago'}`);
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    url.searchParams.set(key, value);
+  }
+  const headers = new Map(
+    Object.entries(options.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+  );
+  return {
+    cookies: { get: () => undefined },
+    nextUrl: url,
+    headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
+    json: async () => ({}),
+    text: async () => options.body ?? '',
+  } as unknown as NextRequest;
+}
+
+function mpRequest(overrides: { query?: Record<string, string>; headers?: Record<string, string> } = {}) {
+  return request({
+    path: '/api/webhooks/eventos/mercadopago',
+    query: { event_slug: 'mi-fiesta', 'data.id': '123', ...(overrides.query ?? {}) },
+    headers: overrides.headers,
+  });
+}
+
+function stripeRequest(
+  overrides: { query?: Record<string, string>; headers?: Record<string, string>; body?: string } = {}
+) {
+  return request({
+    path: '/api/webhooks/eventos/stripe',
+    query: { event_slug: 'mi-fiesta', ...(overrides.query ?? {}) },
+    headers: { 'stripe-signature': 't=1,v1=abc', ...(overrides.headers ?? {}) },
+    body: overrides.body ?? JSON.stringify({ id: 'evt_1' }),
+  });
+}
+
+beforeEach(() => {
+  // Secrets first: credential fixtures below are encrypted with them.
+  process.env.NEXTAUTH_SECRET = 'unit-test-secret';
+  process.env.EVENTS_GATEWAY_STORAGE_SECRET = 'unit-test-gateway-secret';
+
+  for (const value of Object.values(mockPrisma)) {
+    if (typeof value !== 'object' || value === null) continue;
+    for (const fn of Object.values(value)) (fn as ReturnType<typeof vi.fn>).mockReset();
+  }
+  mockVerifyMpSignature.mockReset();
+  mockGetMpPayment.mockReset();
+  mockVerifyStripeSignature.mockReset();
+  mockSendEmail.mockReset();
+  mockGetPlatformSiteConfigValue.mockReset();
+  mockQrToDataUrl.mockReset();
+
+  orders = [];
+  tickets = [];
+
+  mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'true' });
+  mockPrisma.event.findUnique.mockResolvedValue({
+    id: 'e1',
+    slug: 'mi-fiesta',
+    organizerId: 'org-1',
+  });
+  mockPrisma.eventGatewayCredential.findUnique.mockResolvedValue({
+    secret: encryptGatewaySecret('APP_USR-organizer-token'),
+    webhookSecret: encryptGatewaySecret('mp-client-secret'),
+  });
+
+  // In-memory arbitration for the idempotent claim, like the database would.
+  mockPrisma.eventOrder.findUnique.mockImplementation(
+    async ({ where }: { where: { id: string } }) => orders.find((order) => order.id === where.id) ?? null
+  );
+  mockPrisma.eventOrder.updateMany.mockImplementation(
+    async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const order = orders.find(
+        (candidate) =>
+          candidate.id === where.id &&
+          (where.status === undefined || candidate.status === where.status)
+      );
+      if (!order) return { count: 0 };
+      Object.assign(order, data);
+      return { count: 1 };
+    }
+  );
+  mockPrisma.eventTicket.createMany.mockImplementation(
+    async ({ data }: { data: TicketRow[] }) => {
+      tickets.push(...data);
+      return { count: data.length };
+    }
+  );
+  mockPrisma.eventTicket.findMany.mockImplementation(
+    async ({ where }: { where: { orderId: string } }) =>
+      tickets.filter((ticket) => ticket.orderId === where.orderId)
+  );
+  // The reset loop above skips functions, so `$transaction` needs its own
+  // reset or call counts leak across tests.
+  mockPrisma.$transaction.mockReset();
+  mockPrisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+    fn(mockPrisma)
+  );
+
+  mockVerifyMpSignature.mockImplementation(() => undefined);
+  mockGetMpPayment.mockResolvedValue({
+    id: 'pay-1',
+    status: 'approved',
+    externalReference: 'order-1',
+    metadata: null,
+    transactionAmount: 3001,
+    preapprovalId: null,
+  });
+  mockSendEmail.mockResolvedValue({ externalId: 'email-1' });
+  mockGetPlatformSiteConfigValue.mockImplementation(async (key: string) =>
+    key === 'resend_api_key' ? 're_test_key' : 'Events <events@test.dev>'
+  );
+  mockQrToDataUrl.mockResolvedValue('data:image/png;base64,iVBORw0KGgo=');
+
+  mockGetServerSession.mockResolvedValue({ user: { id: 'admin-1', institutionId: null } });
+  mockCookies.mockResolvedValue({ get: () => undefined });
+});
+
+describe('4.4 event webhook — Mercado Pago (spec TIC-3 / load-bearing #3)', () => {
+  it('confirms PENDING -> PAID in a transaction, issues signed QR tickets and emails them', async () => {
+    const order = seedOrder();
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      received: true,
+      action: 'confirmed',
+      tickets: 2,
+      emailSent: true,
+    });
+    expect(order.status).toBe('PAID');
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.eventTicket.createMany).toHaveBeenCalledTimes(1);
+
+    // The signature was verified against the ORGANIZER's client secret.
+    expect(mockVerifyMpSignature).toHaveBeenCalledWith(
+      expect.objectContaining({ dataId: '123' }),
+      'mp-client-secret'
+    );
+    // ...and the payment was queried with the ORGANIZER's access token.
+    expect(mockGetMpPayment).toHaveBeenCalledWith('123', 'APP_USR-organizer-token');
+
+    // QR payload is EXACTLY {ticketId, eventId, nonce} — no PII (design D6).
+    expect(tickets).toHaveLength(2);
+    for (const ticket of tickets) {
+      const payload = verifyTicketToken(ticket.qrToken);
+      expect(payload).not.toBeNull();
+      expect(Object.keys(payload!).sort()).toEqual(['eventId', 'nonce', 'ticketId']);
+      expect(payload!.ticketId).toBe(ticket.id);
+      expect(payload!.eventId).toBe('e1');
+      expect(payload!.nonce).toEqual(expect.any(String));
+      expect(JSON.stringify(payload)).not.toMatch(/ana@example|Ana Pérez/i);
+    }
+
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+    expect(mockSendEmail).toHaveBeenCalledWith(
+      're_test_key',
+      'Events <events@test.dev>',
+      'ana@example.com',
+      expect.stringContaining('Mi Fiesta'),
+      expect.stringContaining('data:image/png')
+    );
+
+    // No member-checkout row is ever created (spec TIC-3).
+    expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+    expect(mockPrisma.fee.create).not.toHaveBeenCalled();
+    expect(mockPrisma.commission.create).not.toHaveBeenCalled();
+    expect(mockPrisma.monthlyClosing.create).not.toHaveBeenCalled();
+  });
+
+  it('gateway re-delivery neither double-confirms nor issues a second ticket or email', async () => {
+    seedOrder();
+
+    const first = await (await mpWebhook(mpRequest())).json();
+    const second = await (await mpWebhook(mpRequest())).json();
+
+    expect(first.action).toBe('confirmed');
+    expect(second).toEqual({
+      received: true,
+      action: 'already_paid',
+      tickets: 0,
+      emailSent: false,
+    });
+
+    // One claim, one ticket set, one email — despite TWO deliveries.
+    expect(mockPrisma.eventTicket.createMany).toHaveBeenCalledTimes(1);
+    expect(tickets).toHaveLength(2);
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+    expect(orders[0].status).toBe('PAID'); // confirmed once, not "twice"
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2); // second run re-checked, wrote nothing
+  });
+
+  it('404s while the events gate is off, before verifying anything', async () => {
+    seedOrder();
+    mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'false' });
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(404);
+    expect(body.error).toBe('Not found');
+    expect(mockVerifyMpSignature).not.toHaveBeenCalled();
+    expect(mockGetMpPayment).not.toHaveBeenCalled();
+    expect(orders[0].status).toBe('PENDING');
+  });
+
+  it('rejects an invalid signature BEFORE looking up any payment', async () => {
+    seedOrder();
+    mockVerifyMpSignature.mockImplementation(() => {
+      throw new Error('Signature is invalid');
+    });
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(body.code).toBe('INVALID_SIGNATURE');
+    expect(mockGetMpPayment).not.toHaveBeenCalled();
+    expect(mockPrisma.eventOrder.updateMany).not.toHaveBeenCalled();
+    expect(orders[0].status).toBe('PENDING');
+  });
+
+  it('rejects an unknown or missing event slug without disclosing anything', async () => {
+    const missing = await mpWebhook(mpRequest({ query: { event_slug: '' } }));
+    expect(missing.status).toBe(401);
+    expect((await missing.json()).code).toBe('UNKNOWN_EVENT');
+
+    mockPrisma.event.findUnique.mockResolvedValue(null);
+    const unknown = await mpWebhook(mpRequest());
+    expect(unknown.status).toBe(401);
+    expect((await unknown.json()).code).toBe('UNKNOWN_EVENT');
+    expect(mockVerifyMpSignature).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the organizer has no Mercado Pago webhook secret', async () => {
+    mockPrisma.eventGatewayCredential.findUnique.mockResolvedValue(null);
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(body.code).toBe('MERCADOPAGO_NOT_CONFIGURED');
+    expect(mockVerifyMpSignature).not.toHaveBeenCalled();
+  });
+
+  it('ignores a payment that is not approved, leaving the order PENDING for the TTL sweep', async () => {
+    const order = seedOrder();
+    mockGetMpPayment.mockResolvedValue({
+      id: 'pay-1',
+      status: 'rejected',
+      externalReference: 'order-1',
+      metadata: null,
+      transactionAmount: 3001,
+      preapprovalId: null,
+    });
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.action).toBe('ignored');
+    expect(order.status).toBe('PENDING'); // release belongs to task 4.8's sweep
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('refuses to confirm an order that belongs to ANOTHER event', async () => {
+    const foreign = seedOrder({ id: 'order-foreign', eventId: 'e2' });
+    mockGetMpPayment.mockResolvedValue({
+      id: 'pay-1',
+      status: 'approved',
+      externalReference: 'order-foreign',
+      metadata: null,
+      transactionAmount: 100,
+      preapprovalId: null,
+    });
+
+    const response = await mpWebhook(mpRequest());
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).code).toBe('ORDER_NOT_FOUND');
+    expect(foreign.status).toBe('PENDING');
+    expect(tickets).toHaveLength(0);
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown order reference', async () => {
+    mockGetMpPayment.mockResolvedValue({
+      id: 'pay-1',
+      status: 'approved',
+      externalReference: 'ghost-order',
+      metadata: null,
+      transactionAmount: 100,
+      preapprovalId: null,
+    });
+
+    const response = await mpWebhook(mpRequest());
+
+    expect(response.status).toBe(404);
+    expect((await response.json()).code).toBe('ORDER_NOT_FOUND');
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('4.4 event webhook — Stripe', () => {
+  function completedSessionEvent(overrides: Record<string, unknown> = {}) {
+    return {
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_1',
+          metadata: { clubSlug: 'mi-fiesta', feeId: 'order-1' },
+          client_reference_id: 'order-1',
+          payment_status: 'paid',
+          ...overrides,
+        },
+      },
+    };
+  }
+
+  it('confirms a completed session and is idempotent on re-delivery', async () => {
+    const order = seedOrder();
+    mockVerifyStripeSignature.mockResolvedValue(completedSessionEvent());
+
+    const first = await (await stripeWebhook(stripeRequest())).json();
+    const second = await (await stripeWebhook(stripeRequest())).json();
+
+    expect(first).toEqual({ received: true, action: 'confirmed', tickets: 2, emailSent: true });
+    expect(second).toEqual({
+      received: true,
+      action: 'already_paid',
+      tickets: 0,
+      emailSent: false,
+    });
+    expect(order.status).toBe('PAID');
+    expect(tickets).toHaveLength(2);
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+
+    // Signature verified with the ORGANIZER's Stripe webhook secret.
+    expect(mockVerifyStripeSignature).toHaveBeenCalledWith(
+      expect.any(String),
+      't=1,v1=abc',
+      'mp-client-secret'
+    );
+  });
+
+  it('rejects an invalid signature without touching the order', async () => {
+    const order = seedOrder();
+    mockVerifyStripeSignature.mockRejectedValue(new Error('No signatures found'));
+
+    const response = await stripeWebhook(stripeRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(401);
+    expect(body.code).toBe('INVALID_SIGNATURE');
+    expect(order.status).toBe('PENDING');
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects a session whose metadata points at a different event', async () => {
+    const order = seedOrder();
+    mockVerifyStripeSignature.mockResolvedValue(
+      completedSessionEvent({ metadata: { clubSlug: 'otro-evento', feeId: 'order-1' } })
+    );
+
+    const response = await stripeWebhook(stripeRequest());
+
+    expect(response.status).toBe(401);
+    expect((await response.json()).code).toBe('INVALID_SIGNATURE');
+    expect(order.status).toBe('PENDING');
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges an expired session without touching the order (release = task 4.8)', async () => {
+    const order = seedOrder();
+    mockVerifyStripeSignature.mockResolvedValue({
+      type: 'checkout.session.expired',
+      data: { object: { id: 'cs_1', metadata: { clubSlug: 'mi-fiesta' } } },
+    });
+
+    const response = await stripeWebhook(stripeRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.action).toBe('ignored');
+    expect(order.status).toBe('PENDING'); // the TTL sweep owns the release
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('404s while the events gate is off', async () => {
+    seedOrder();
+    mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'false' });
+
+    const response = await stripeWebhook(stripeRequest());
+
+    expect(response.status).toBe(404);
+    expect(mockVerifyStripeSignature).not.toHaveBeenCalled();
+  });
+});

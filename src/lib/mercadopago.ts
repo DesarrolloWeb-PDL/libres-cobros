@@ -24,6 +24,33 @@ export interface CreateMercadoPagoPreferenceInput {
   failureUrl: string;
   pendingUrl: string;
   notificationUrl: string;
+  /**
+   * Optional line items. When omitted, the historical single fee line is used
+   * UNCHANGED, so every existing caller keeps its exact behaviour. Callers with
+   * their own catalogue (the events domain) pass their own lines, because the
+   * default title and `quantity: 1` are fee-specific and would otherwise be
+   * shown to a buyer purchasing something else.
+   */
+  items?: PreferenceLineItem[];
+}
+
+export interface PreferenceLineItem {
+  id: string;
+  title: string;
+  description?: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+/** The fee-domain line, kept byte-identical for existing callers. */
+function defaultFeeLine(input: CreateMercadoPagoPreferenceInput): PreferenceLineItem {
+  return {
+    id: input.feeId,
+    title: 'Cuota mensual de la institución',
+    description: `Cuota - Ref: ${input.feeId}`,
+    quantity: 1,
+    unitPrice: input.amount,
+  };
 }
 
 export async function createMercadoPagoPreference(
@@ -31,17 +58,17 @@ export async function createMercadoPagoPreference(
 ): Promise<{ preferenceId: string; initPoint: string | undefined }> {
   const client = new Preference(createMercadoPagoConfig(input.accessToken));
 
+  const lines = (input.items ?? [defaultFeeLine(input)]).map((line) => ({
+    id: line.id,
+    title: line.title,
+    ...(line.description === undefined ? {} : { description: line.description }),
+    quantity: line.quantity,
+    currency_id: 'ARS' as const,
+    unit_price: line.unitPrice,
+  }));
+
   const body: PreferenceRequest = {
-    items: [
-      {
-        id: input.feeId,
-        title: 'Cuota mensual de la institución',
-        description: `Cuota - Ref: ${input.feeId}`,
-        quantity: 1,
-        currency_id: 'ARS',
-        unit_price: input.amount,
-      },
-    ],
+    items: lines,
     payer: {
       name: input.memberName,
     },
