@@ -101,6 +101,51 @@ export const TransitionSchema = z.object({
 
 export type TransitionInput = z.infer<typeof TransitionSchema>;
 
+/**
+ * Staff assignment (task 3.1 / spec STA-1). Exactly one `eventId` comes from
+ * the route, never from the body, so a payload cannot assign someone to two
+ * events at once.
+ */
+export const StaffCreateSchema = z
+  .object({
+    name: z.string().min(1, 'Nombre requerido'),
+    role: z.enum(['PUERTA', 'CAJA', 'CANTINA']),
+    // 4-8 digits: long enough to be a real secret, short enough to type at a door.
+    pin: z.string().regex(/^\d{4,8}$/, 'PIN de 4 a 8 dígitos'),
+    validFrom: isoDate.nullable().optional(),
+    validTo: isoDate.nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.validFrom && value.validTo && value.validTo <= value.validFrom) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['validTo'],
+        message: 'validTo debe ser posterior a validFrom',
+      });
+    }
+  });
+
+export type StaffCreateInput = z.infer<typeof StaffCreateSchema>;
+
+export const StaffUpdateSchema = z.object({
+  name: z.string().min(1).optional(),
+  role: z.enum(['PUERTA', 'CAJA', 'CANTINA']).optional(),
+  active: z.boolean().optional(),
+  validFrom: isoDate.nullable().optional(),
+  validTo: isoDate.nullable().optional(),
+});
+
+export type StaffUpdateInput = z.infer<typeof StaffUpdateSchema>;
+
+/** Login identifies the assignment by event + name; the PIN proves it. */
+export const StaffLoginSchema = z.object({
+  eventId: z.string().min(1, 'Evento requerido'),
+  name: z.string().min(1, 'Nombre requerido'),
+  pin: z.string().min(1, 'PIN requerido'),
+});
+
+export type StaffLoginInput = z.infer<typeof StaffLoginSchema>;
+
 /** Standard validation failure response used by every event route. */
 export function validationDetail(error: z.ZodError): string {
   const first = error.issues[0];
