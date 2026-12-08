@@ -384,4 +384,24 @@ describe('2.5 per-instance isolation', () => {
     expect(call.where).toHaveProperty('id', 'e1');
     expect(Object.keys(call.where)).toEqual(['id']);
   });
+
+  it('settling event A issues a write keyed only to A', async () => {
+    session(null);
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: null });
+    // Two events share the organizer; only e1 is addressed by this request.
+    mockPrisma.event.findUnique
+      .mockResolvedValueOnce({ id: 'e1', organizerId: 'org-1', status: 'CLOSED' })
+      .mockResolvedValueOnce({ id: 'e1', status: 'CLOSED' });
+    mockPrisma.event.updateMany.mockResolvedValue({ count: 1 });
+
+    await transition(request({ body: { status: 'SETTLED' } }), withParams('e1'));
+
+    const call = mockPrisma.event.updateMany.mock.calls[0][0];
+    // The settle is a conditional single-row write: a sibling event cannot be
+    // reached, and neither can its totals (settlement lives on EventSettlement,
+    // keyed by its own eventId, and is never written by this route).
+    expect(call.where).toEqual({ id: 'e1', status: 'CLOSED' });
+    expect(mockPrisma.eventSettlement.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
+  });
 });
