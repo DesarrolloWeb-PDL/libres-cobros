@@ -21,22 +21,30 @@ export const dynamic = 'force-dynamic';
  * | May this event redeem right now?  | status + `redeemOpensAt`/`redeemClosesAt` read (task 4.7) |
  * | Was this token already redeemed?  | ONLY the `@@unique([token, kind])` constraint (D3) |
  *
- * REDEEMABLE STATUS = `ON_SALE` ONLY
+ * REDEEMABLE STATUS = `ON_SALE` OR `CLOSED`
  *
- * | Status    | Redeemable | Why                                                        |
- * |-----------|-----------|-------------------------------------------------------------|
- * | DRAFT     | no        | pre-publication; no sale can exist, nothing to scan         |
- * | PUBLISHED | no        | published but not selling yet — checkout requires ON_SALE   |
- * | ON_SALE   | yes       | the only state where tickets exist AND the event is live    |
- * | CLOSED    | no        | TIC-6 "scan after event closed" must be rejected            |
- * | SETTLED   | no        | terminal state; the audit trail is frozen                   |
+ * `CLOSED` means SALES CLOSED, not "the door is shut". Ticket sales and
+ * redemption are different moments — you buy before, you scan during — and the
+ * event carries separate windows for each (`saleClosesAt` vs
+ * `redeemOpensAt`/`redeemClosesAt`). Gating redemption on `ON_SALE` alone
+ * would make an organizer who closes sales early (a normal thing) silently
+ * break the door on event day, answering 409 to every person in line.
  *
- * Justification from the specs: checkout issues tickets only while the event
- * is `ON_SALE` (`public/checkout` rejects any other state), so `ON_SALE` is
- * the only state in which a legitimate scan can exist; TIC-6 requires an
- * event "in a state where redemption is no longer allowed" to reject, which
- * pins `CLOSED` (and `SETTLED`) out. `DRAFT`/`PUBLISHED` predate any sale.
- * Time-of-day control lives entirely in the window below, not in the status.
+ * | Status    | Redeemable | Why                                                          |
+ * |-----------|-----------|---------------------------------------------------------------|
+ * | DRAFT     | no        | pre-publication; no sale can exist, nothing to scan           |
+ * | PUBLISHED | no        | published but not selling yet — checkout requires ON_SALE     |
+ * | ON_SALE   | yes       | selling and running                                           |
+ * | CLOSED    | yes       | sales stopped; redemption continues until `redeemClosesAt`     |
+ * | SETTLED   | no        | terminal state; the audit trail is frozen                     |
+ *
+ * Justification from the specs: TIC-6 requires "an event in a state where
+ * redemption is no longer allowed" to reject — it deliberately does not name
+ * which state, so the boundary is ours to set. `DRAFT`/`PUBLISHED` predate any
+ * sale and `SETTLED` freezes the trail, which leaves exactly those two out.
+ * Time-of-day control lives entirely in the window below, not in the status;
+ * organizers SHOULD set `redeemClosesAt` so a forgotten settlement cannot
+ * leave the door open indefinitely.
  *
  * WINDOW SEMANTICS (inclusive bounds, nullable sides)
  *
@@ -66,8 +74,13 @@ export const dynamic = 'force-dynamic';
  * in the redemption flow).
  */
 
-/** Event states in which a door may redeem (decision table above). */
-const REDEEMABLE_STATUSES: readonly string[] = ['ON_SALE'];
+/**
+ * Event states in which a door may redeem (decision table above).
+ *
+ * `CLOSED` is included on purpose: it ends SALES, not redemption. See the
+ * table for why gating on `ON_SALE` alone would break the door on event day.
+ */
+const REDEEMABLE_STATUSES: readonly string[] = ['ON_SALE', 'CLOSED'];
 
 /** Plain 404: never echo `error.message` or a gate-specific code (design D9). */
 function notFound() {

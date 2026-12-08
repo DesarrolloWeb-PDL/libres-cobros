@@ -124,11 +124,17 @@ Redemption SHALL validate that the event is in a redeemable state and that the c
 - THEN the redemption SHALL be rejected with a window error
 - AND no redemption record SHALL be written.
 
-#### Scenario: Scan after event closed
+#### Scenario: Scan after redemption is no longer allowed
 
-- GIVEN an event in a state where redemption is no longer allowed
+- GIVEN an event in a state where redemption is no longer allowed (`SETTLED`, or a pre-sale state such as `DRAFT`)
 - WHEN a valid QR is scanned
 - THEN the redemption SHALL be rejected.
+
+#### Scenario: Sales closed does not stop the door
+
+- GIVEN an event whose status is `CLOSED` (sales ended) while its redemption window is still open
+- WHEN a valid QR is scanned
+- THEN the redemption SHALL be accepted.
 
 ### Requirement: Online-only ticketing
 

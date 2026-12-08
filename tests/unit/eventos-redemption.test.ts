@@ -268,7 +268,7 @@ describe('4.7 event state and window — rejection writes no row', () => {
     expect(mockPrisma.eventRedemption.create).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['DRAFT', 'PUBLISHED', 'CLOSED', 'SETTLED'])(
+  it.each(['DRAFT', 'PUBLISHED', 'SETTLED'])(
     'rejects an event in status %s with NO row written',
     async (status) => {
       openEvent({ status });
@@ -281,6 +281,37 @@ describe('4.7 event state and window — rejection writes no row', () => {
       expect(mockPrisma.eventRedemption.create).not.toHaveBeenCalled();
     }
   );
+
+  it('keeps redemption available while sales are CLOSED', async () => {
+    // Regression guard for the semantic decision: `CLOSED` ends SALES, not the
+    // door. Tickets are bought before and scanned during, and the event carries
+    // separate windows for each. Gating on ON_SALE alone would make an
+    // organizer who closes sales early silently break check-in on event day.
+    openEvent({
+      status: 'CLOSED',
+      redeemOpensAt: new Date(Date.now() - 60_000),
+      redeemClosesAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
+
+    const response = await redeem(request());
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.eventRedemption.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('still rejects CLOSED once the redemption window has shut', async () => {
+    openEvent({
+      status: 'CLOSED',
+      redeemOpensAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      redeemClosesAt: new Date(Date.now() - 60_000),
+    });
+
+    const response = await redeem(request());
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe('REDEMPTION_WINDOW_CLOSED');
+    expect(mockPrisma.eventRedemption.create).not.toHaveBeenCalled();
+  });
 
   it('rejects a scan when the event row is gone', async () => {
     mockPrisma.event.findUnique.mockResolvedValue(null);
