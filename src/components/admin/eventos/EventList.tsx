@@ -1,8 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Plus, CalendarDays } from 'lucide-react';
+import { Plus, CalendarDays, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -14,9 +15,10 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { toast } from '@/components/ui/toast';
 import { EVENT_STATUS_LABELS, EVENT_STATUS_VARIANTS } from './constants';
 import { formatDateRange } from './format';
-import type { EventListItem } from './types';
+import type { EventApiErrorBody, EventListItem } from './types';
 
 interface EventListProps {
   events: EventListItem[];
@@ -26,9 +28,53 @@ interface EventListProps {
  * Table of the selected organizer's events (task 2.2 / spec EMG-2).
  * Rows link to the event detail; the create button always renders so the
  * empty state still offers a way forward.
+ *
+ * Deletion mirrors the confirmation pattern used elsewhere in the admin
+ * (e.g. `AutoDebitList`): `confirm()` first, then `DELETE /api/eventos/[id]`.
+ * The API is conservative — an event that sold tickets answers 409
+ * `EVENT_HAS_ORDERS` — and that message is surfaced verbatim through the
+ * toast instead of a generic error.
  */
 export function EventList({ events }: EventListProps) {
   const router = useRouter();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function handleDelete(event: EventListItem) {
+    if (deletingId) return;
+    if (!confirm(`¿Eliminar el evento "${event.name}"? Esta acción no se puede deshacer.`)) {
+      return;
+    }
+
+    setDeletingId(event.id);
+    try {
+      const response = await fetch(
+        `/api/eventos/${event.id}?organizerId=${event.organizerId}`,
+        { method: 'DELETE' }
+      );
+
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as EventApiErrorBody | null;
+        throw new Error(data?.details || data?.error || 'No se pudo eliminar el evento');
+      }
+
+      toast.add({
+        title: 'Evento eliminado',
+        description: `El evento "${event.name}" fue eliminado.`,
+        type: 'success',
+      });
+    } catch (deleteError) {
+      toast.add({
+        title: 'No se pudo eliminar',
+        description:
+          deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar el evento',
+        type: 'error',
+      });
+    } finally {
+      setDeletingId(null);
+      // Always re-sync: on 409 the row must stay visible, on success it goes.
+      router.refresh();
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -57,6 +103,9 @@ export function EventList({ events }: EventListProps) {
                 <TableHead>Fechas</TableHead>
                 <TableHead>Estado</TableHead>
                 <TableHead>Ubicación</TableHead>
+                <TableHead className="w-12">
+                  <span className="sr-only">Acciones</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -81,6 +130,18 @@ export function EventList({ events }: EventListProps) {
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {event.location || '—'}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Eliminar evento ${event.name}`}
+                      title="Eliminar evento"
+                      disabled={deletingId !== null}
+                      onClick={() => handleDelete(event)}
+                    >
+                      <Trash2 className="size-4 text-destructive" />
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}

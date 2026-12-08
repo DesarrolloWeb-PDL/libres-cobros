@@ -17,8 +17,9 @@ const {
   mockPrisma: {
     siteConfig: { findFirst: vi.fn() },
     event: { findUnique: vi.fn() },
-    eventOrder: { findUnique: vi.fn(), updateMany: vi.fn() },
+    eventOrder: { findUnique: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
     eventTicket: { createMany: vi.fn(), findMany: vi.fn() },
+    eventTicketType: { updateMany: vi.fn() },
     eventGatewayCredential: { findUnique: vi.fn() },
     // Fee-domain delegates: present ONLY to prove they are never touched.
     payment: { create: vi.fn(), update: vi.fn() },
@@ -67,6 +68,7 @@ vi.mock('@/lib/site-config', () => ({
 
 import { POST as mpWebhook } from '@/app/api/webhooks/eventos/mercadopago/route';
 import { POST as stripeWebhook } from '@/app/api/webhooks/eventos/stripe/route';
+import { findPaidOrdersWithoutTickets } from '@/lib/eventos/ticketing';
 
 interface OrderRow {
   id: string;
@@ -87,6 +89,9 @@ interface TicketRow {
 
 let orders: OrderRow[] = [];
 let tickets: TicketRow[] = [];
+// In-memory `EventTicketType.remaining` pools, arbitrated by the same guarded
+// `updateMany ... remaining >= qty` predicate stock.ts emits (design D4).
+let ticketPools: Record<string, number> = {};
 
 function seedOrder(overrides: Partial<OrderRow> = {}): OrderRow {
   const order: OrderRow = {
@@ -161,6 +166,7 @@ beforeEach(() => {
 
   orders = [];
   tickets = [];
+  ticketPools = { 'tt-1': 5 };
 
   mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'true' });
   mockPrisma.event.findUnique.mockResolvedValue({
@@ -198,6 +204,22 @@ beforeEach(() => {
   mockPrisma.eventTicket.findMany.mockImplementation(
     async ({ where }: { where: { orderId: string } }) =>
       tickets.filter((ticket) => ticket.orderId === where.orderId)
+  );
+  // Guarded pool for the late-payment re-reservation: honours the `gte`
+  // predicate and applies the `decrement` object — a raw number written by
+  // the code under test would corrupt the pool and fail the shape assertions.
+  mockPrisma.eventTicketType.updateMany.mockImplementation(
+    async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const pool = ticketPools[where.id as string];
+      const guard = where.remaining as { gte?: number } | undefined;
+      if (pool === undefined || (guard?.gte !== undefined && pool < guard.gte)) {
+        return { count: 0 };
+      }
+      const decrement = (data.remaining as { decrement: number }).decrement;
+      if (!Number.isInteger(decrement)) return { count: 0 };
+      ticketPools[where.id as string] = pool - decrement;
+      return { count: 1 };
+    }
   );
   // The reset loop above skips functions, so `$transaction` needs its own
   // reset or call counts leak across tests.
@@ -508,5 +530,152 @@ describe('4.4 event webhook — Stripe', () => {
 
     expect(response.status).toBe(404);
     expect(mockVerifyStripeSignature).not.toHaveBeenCalled();
+  });
+});
+
+describe('late payment after the TTL sweep (blocker 1 / approach B)', () => {
+  it('keeps the PENDING path untouched: confirms and issues without touching stock', async () => {
+    const order = seedOrder();
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ received: true, action: 'confirmed', tickets: 2, emailSent: true });
+    expect(order.status).toBe('PAID');
+    expect(tickets).toHaveLength(2);
+    // A PENDING order still HOLDS its original reservation: the confirmation
+    // must never re-reserve (or release) it. Byte-for-byte old behaviour.
+    expect(mockPrisma.eventTicketType.updateMany).not.toHaveBeenCalled();
+    expect(ticketPools['tt-1']).toBe(5);
+  });
+
+  it('completes a CANCELLED order when stock is available: PAID, tickets issued, QR email sent', async () => {
+    const order = seedOrder({ status: 'CANCELLED' });
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ received: true, action: 'confirmed', tickets: 2, emailSent: true });
+    expect(order.status).toBe('PAID');
+    expect(tickets).toHaveLength(2);
+    // The sweep released this order's hold, so the confirmation re-reserved it.
+    expect(ticketPools['tt-1']).toBe(5 - 2);
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reserves through stock.ts: ONE guarded updateMany with gte + decrement (no arithmetic, no direct column write)', async () => {
+    seedOrder({ status: 'CANCELLED' });
+
+    const response = await mpWebhook(mpRequest());
+
+    expect(response.status).toBe(200);
+    // EXACTLY the statement stock.ts `reserve` emits. A read-modify-write or
+    // a plain `remaining: <number>` write would not match this shape, and a
+    // missing `gte` guard would not either.
+    expect(mockPrisma.eventTicketType.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.eventTicketType.updateMany).toHaveBeenCalledWith({
+      where: { id: 'tt-1', remaining: { gte: 2 } },
+      data: { remaining: { decrement: 2 } },
+    });
+  });
+
+  it('answers PAID with ZERO tickets when stock cannot be re-reserved (manual-handling queue), explicitly', async () => {
+    const order = seedOrder({ status: 'CANCELLED' });
+    ticketPools['tt-1'] = 1; // `remaining >= 2` guard fails — someone took the last units
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const response = await mpWebhook(mpRequest());
+      const body = await response.json();
+
+      // The money was captured: acknowledged as PAID, never a 409, never
+      // left CANCELLED, never a partial ticket set.
+      expect(response.status).toBe(200);
+      expect(body).toEqual({
+        received: true,
+        action: 'paid_without_tickets',
+        tickets: 0,
+        emailSent: false,
+      });
+      expect(order.status).toBe('PAID');
+      expect(tickets).toHaveLength(0);
+      expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+      expect(mockSendEmail).not.toHaveBeenCalled();
+
+      // Explicit, not swallowed: the outcome is asserted AND logged so the
+      // manual queue cannot go unnoticed.
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        'event order PAID without tickets — manual handling required',
+        expect.objectContaining({ orderId: 'order-1', eventId: 'e1' })
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('re-delivery of the SAME notification in the CANCELLED path: exactly one confirm, one ticket set', async () => {
+    const order = seedOrder({ status: 'CANCELLED' });
+
+    const first = await (await mpWebhook(mpRequest())).json();
+    const second = await (await mpWebhook(mpRequest())).json();
+
+    expect(first).toEqual({ received: true, action: 'confirmed', tickets: 2, emailSent: true });
+    expect(second).toEqual({
+      received: true,
+      action: 'already_paid',
+      tickets: 0,
+      emailSent: false,
+    });
+
+    // One claim, one ticket set, one email, ONE re-reservation — despite
+    // TWO deliveries of the same notification.
+    expect(order.status).toBe('PAID');
+    expect(tickets).toHaveLength(2);
+    expect(mockPrisma.eventTicket.createMany).toHaveBeenCalledTimes(1);
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.eventTicketType.updateMany).toHaveBeenCalledTimes(1);
+    expect(ticketPools['tt-1']).toBe(5 - 2); // stock decremented exactly once
+  });
+});
+
+describe('manual-handling queue query (findPaidOrdersWithoutTickets)', () => {
+  it('selects PAID orders with ticket items and zero EventTicket rows — read-only, no UI', async () => {
+    const rows = [
+      {
+        id: 'order-1',
+        eventId: 'e1',
+        buyerEmail: 'ana@example.com',
+        status: 'PAID',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        event: { name: 'Mi Fiesta', slug: 'mi-fiesta' },
+      },
+    ];
+    mockPrisma.eventOrder.findMany.mockResolvedValue(rows);
+
+    const result = await findPaidOrdersWithoutTickets();
+
+    expect(result).toBe(rows);
+    expect(mockPrisma.eventOrder.findMany).toHaveBeenCalledWith({
+      where: {
+        status: 'PAID',
+        items: { some: { ticketTypeId: { not: null } } },
+        tickets: { none: {} },
+      },
+      select: {
+        id: true,
+        eventId: true,
+        buyerEmail: true,
+        status: true,
+        createdAt: true,
+        event: { select: { name: true, slug: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    // Query only: it never mutates the queued order.
+    expect(mockPrisma.eventOrder.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
   });
 });

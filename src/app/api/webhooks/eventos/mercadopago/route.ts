@@ -27,6 +27,14 @@ export const dynamic = 'force-dynamic';
  * same notification finds no row to claim, issues no ticket and sends no
  * second email (spec TIC-4 scenario "Confirmed purchase issues a QR" +
  * task 4.4's re-delivery requirement).
+ *
+ * LATE PAYMENTS (approach B): async Mercado Pago methods (Rapipago/Boleto)
+ * settle days after checkout, well past the sweep's TTL, so the payment may
+ * arrive for an already-`CANCELLED` order. `confirmEventOrderPaid` accepts
+ * that too (re-reserving stock through `stock.ts`), and a confirmation that
+ * cannot re-stock answers `paid_without_tickets`: the money IS acknowledged
+ * (`PAID`, zero tickets) and logged here for the manual-handling queue —
+ * never a 409 the gateway would retry forever, never a silent drop.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -100,12 +108,26 @@ export async function POST(request: NextRequest) {
       return apiError('Orden no encontrada', 404, 'Orden de evento desconocida', 'ORDER_NOT_FOUND');
     }
     if (result.outcome === 'invalid_state') {
+      // Unreachable in practice: PENDING and CANCELLED both confirm, PAID
+      // answers `already_paid`. Kept as the defensive 409 for any status a
+      // future schema adds without extending this handler.
       return apiError(
         'Orden no confirmable',
         409,
-        'The order is not PENDING (already cancelled)',
+        'The order is not in a confirmable state',
         'ORDER_NOT_CONFIRMABLE'
       );
+    }
+
+    if (result.outcome === 'paid_without_tickets') {
+      // EXPLICIT, never swallowed: captured money acknowledged (order is
+      // PAID) but stock could not be re-reserved — zero tickets, no email.
+      // This row is the manual-handling queue
+      // (`findPaidOrdersWithoutTickets` in src/lib/eventos/ticketing.ts).
+      console.warn('event order PAID without tickets — manual handling required', {
+        orderId: result.orderId,
+        eventId: event.id,
+      });
     }
 
     // Email ONLY after a fresh confirmation: a re-delivery answers

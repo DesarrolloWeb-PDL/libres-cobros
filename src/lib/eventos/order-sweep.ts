@@ -30,6 +30,12 @@
  * webhook, CANCELLED by a previous sweep or by checkout compensation) are
  * excluded by the same filter.
  *
+ * CANCELLATION IS NOT A REFUND: the sweep only gives the held units back.
+ * If a gateway later captures money for a CANCELLED order (Stripe sessions
+ * live 24 h, async Mercado Pago methods settle in days — both far beyond
+ * this TTL), `confirmEventOrderPaid` accepts the late payment, re-acquires
+ * the stock and completes it (approach B, see the ticketing.ts header).
+ *
  * Every `remaining` write goes through `src/lib/eventos/stock.ts` — this
  * module never does arithmetic on the pool (design D4).
  */

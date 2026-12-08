@@ -4,10 +4,19 @@ import type { NextRequest } from 'next/server';
 const { mockPrisma, mockGetServerSession, mockCookies } = vi.hoisted(() => ({
   mockPrisma: {
     siteConfig: { findFirst: vi.fn() },
-    event: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    event: {
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      delete: vi.fn(),
+      deleteMany: vi.fn(),
+    },
     eventOrganizer: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
     eventContract: { findUnique: vi.fn(), upsert: vi.fn() },
     eventSettlement: { findUnique: vi.fn(), upsert: vi.fn(), create: vi.fn() },
+    eventOrder: { count: vi.fn() },
     member: { findMany: vi.fn() },
     fee: { findMany: vi.fn() },
     payment: { findMany: vi.fn() },
@@ -23,7 +32,7 @@ vi.mock('next/headers', () => ({ cookies: mockCookies }));
 
 import { GET as listOrganizers, POST as createOrganizer } from '@/app/api/eventos/organizers/route';
 import { GET as listEvents, POST as createEvent } from '@/app/api/eventos/route';
-import { GET as readEvent, PATCH as updateEvent } from '@/app/api/eventos/[id]/route';
+import { GET as readEvent, PATCH as updateEvent, DELETE as deleteEvent } from '@/app/api/eventos/[id]/route';
 import { PUT as putContract } from '@/app/api/eventos/[id]/contract/route';
 import { POST as transition } from '@/app/api/eventos/[id]/transition/route';
 import { EventCreateSchema } from '@/types/eventos';
@@ -403,5 +412,87 @@ describe('2.5 per-instance isolation', () => {
     expect(call.where).toEqual({ id: 'e1', status: 'CLOSED' });
     expect(mockPrisma.eventSettlement.upsert).not.toHaveBeenCalled();
     expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('2.2 event deletion (EMG-2 CRUD)', () => {
+  /** Puts the guard past gate + session + ownership for event `id`. */
+  function ownerScope(id: string, organizerId = 'org-1'): void {
+    session(null);
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: null });
+    mockPrisma.event.findUnique.mockResolvedValue({ id, organizerId });
+  }
+
+  it('deletes an event with no orders (200, row gone)', async () => {
+    ownerScope('e1');
+    mockPrisma.eventOrder.count.mockResolvedValue(0);
+    mockPrisma.event.delete.mockResolvedValue({ id: 'e1' });
+
+    const response = await deleteEvent(request(), withParams('e1'));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data).toEqual({ deleted: true });
+    expect(mockPrisma.eventOrder.count).toHaveBeenCalledWith({ where: { eventId: 'e1' } });
+    expect(mockPrisma.event.delete).toHaveBeenCalledWith({ where: { id: 'e1' } });
+  });
+
+  it('refuses an event that sold tickets with 409 EVENT_HAS_ORDERS and deletes nothing', async () => {
+    ownerScope('e1');
+    mockPrisma.eventOrder.count.mockResolvedValue(3);
+
+    const response = await deleteEvent(request(), withParams('e1'));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('EVENT_HAS_ORDERS');
+    expect(body.details).toMatch(/vendieron entradas/i);
+    expect(mockPrisma.event.delete).not.toHaveBeenCalled();
+    expect(mockPrisma.event.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('maps a foreign-key block to a clear 409 without leaking the raw Prisma error', async () => {
+    ownerScope('e1');
+    mockPrisma.eventOrder.count.mockResolvedValue(0);
+    mockPrisma.event.delete.mockRejectedValue(
+      Object.assign(
+        new Error(
+          'Failed to delete the record because it is referenced by a foreign key constraint on "EventStaff"'
+        ),
+        { code: 'P2003' }
+      )
+    );
+
+    const response = await deleteEvent(request(), withParams('e1'));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('EVENT_HAS_DEPENDENCIES');
+    expect(body.details).toMatch(/dependientes/i);
+    // No raw constraint/implementation detail reaches the operator.
+    expect(JSON.stringify(body)).not.toMatch(/foreign key|P2003|EventStaff|prisma/i);
+  });
+
+  it('answers 404 for a foreign event and deletes nothing', async () => {
+    ownerScope('e1', 'org-2');
+
+    const response = await deleteEvent(request(), withParams('e1'));
+
+    expect(response.status).toBe(404);
+    expect(mockPrisma.eventOrder.count).not.toHaveBeenCalled();
+    expect(mockPrisma.event.delete).not.toHaveBeenCalled();
+  });
+
+  it('answers a plain 404 while the gate is off, before touching anything', async () => {
+    ownerScope('e1');
+    mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'false' });
+
+    const response = await deleteEvent(request(), withParams('e1'));
+    const body = await response.json();
+
+    expect(response.status).toBe(404);
+    expect(body.code).toBe('NOT_FOUND');
+    expect(mockPrisma.eventOrder.count).not.toHaveBeenCalled();
+    expect(mockPrisma.event.delete).not.toHaveBeenCalled();
   });
 });

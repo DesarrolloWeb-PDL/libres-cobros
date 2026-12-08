@@ -27,6 +27,14 @@ export const dynamic = 'force-dynamic';
  * `PENDING -> PAID` claim inside one transaction; re-deliveries issue no
  * tickets and send no second email.
  *
+ * LATE PAYMENTS (approach B): a Stripe checkout session stays valid 24 h —
+ * far beyond the sweep's TTL — so `checkout.session.completed` can arrive
+ * for an already-`CANCELLED` order. `confirmEventOrderPaid` accepts that
+ * (re-reserving stock through `stock.ts`); a confirmation that cannot
+ * re-stock answers `paid_without_tickets`: the money IS acknowledged
+ * (`PAID`, zero tickets) and logged here for the manual-handling queue —
+ * never a 409 the gateway would retry forever, never a silent drop.
+ *
  * EXPIRY: `checkout.session.expired` is acknowledged WITHOUT touching the
  * order. Releasing the cap hold of a failed or expired checkout is the lazy
  * TTL sweep's job (task 4.8), which keeps release in exactly one place.
@@ -115,12 +123,26 @@ export async function POST(request: NextRequest) {
       return apiError('Orden no encontrada', 404, 'Orden de evento desconocida', 'ORDER_NOT_FOUND');
     }
     if (result.outcome === 'invalid_state') {
+      // Unreachable in practice: PENDING and CANCELLED both confirm, PAID
+      // answers `already_paid`. Kept as the defensive 409 for any status a
+      // future schema adds without extending this handler.
       return apiError(
         'Orden no confirmable',
         409,
-        'The order is not PENDING (already cancelled)',
+        'The order is not in a confirmable state',
         'ORDER_NOT_CONFIRMABLE'
       );
+    }
+
+    if (result.outcome === 'paid_without_tickets') {
+      // EXPLICIT, never swallowed: captured money acknowledged (order is
+      // PAID) but stock could not be re-reserved — zero tickets, no email.
+      // This row is the manual-handling queue
+      // (`findPaidOrdersWithoutTickets` in src/lib/eventos/ticketing.ts).
+      console.warn('event order PAID without tickets — manual handling required', {
+        orderId: result.orderId,
+        eventId: event.id,
+      });
     }
 
     // Email ONLY after a fresh confirmation (re-delivery => already_paid).
