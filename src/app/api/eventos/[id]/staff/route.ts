@@ -28,6 +28,22 @@ function notFound(error: EventAuthError) {
     : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
 }
 
+/**
+ * `EventRedemption` and `EventCashSession` reference staff with
+ * `ON DELETE RESTRICT`: a person with an audit trail must not disappear.
+ * That constraint is correct, but letting Prisma's raw error escape would
+ * answer 500 with an implementation detail instead of a usable instruction.
+ */
+function isForeignKeyViolation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { code?: string; message?: string };
+  return (
+    candidate.code === 'P2003' ||
+    candidate.code === 'P2014' ||
+    /foreign key/i.test(candidate.message ?? '')
+  );
+}
+
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
@@ -57,7 +73,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 export async function POST(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
-    const { event } = await requireOwnedEvent(request, id, { id: true });
+    const { event } = await requireOwnedEvent(request, id, { id: true, endsAt: true });
 
     const body = await request.json().catch(() => null);
     const parsed = StaffCreateSchema.safeParse(body);
@@ -73,7 +89,10 @@ export async function POST(request: NextRequest, { params }: Params) {
         name,
         role,
         pinHash: hashPin(pin),
-        pinExpiresAt: pinExpiry(),
+        // Anchored to the assignment/event, never to "now": staff are enrolled
+        // days in advance and a creation-time clock would expire the PIN before
+        // the event opens (see pinExpiry).
+        pinExpiresAt: pinExpiry(validTo ?? (event.endsAt as Date)),
         attempts: 0,
         validFrom: validFrom ?? null,
         validTo: validTo ?? null,
@@ -98,7 +117,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
-    const { event } = await requireOwnedEvent(request, id, { id: true });
+    const { event } = await requireOwnedEvent(request, id, { id: true, endsAt: true });
 
     const staffId = request.nextUrl.searchParams.get('staffId');
     if (!staffId) {
@@ -118,6 +137,26 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     const { name, role, active, validFrom, validTo } = parsed.data;
 
+    // Rotating the PIN needs the CURRENT window: if this payload does not move
+    // validTo, the assignment's existing one still governs the new expiry.
+    // Kept as its own object (not a nullable field) so the type cannot claim a
+    // `null` expiry — Prisma's column is required.
+    let pinUpdate: { pinHash: string; pinExpiresAt: Date; attempts: number } | null = null;
+    if (pin !== null) {
+      const current = await prisma.eventStaff.findFirst({
+        where: { id: staffId, eventId: event.id as string },
+        select: { validTo: true },
+      });
+      if (!current) {
+        return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+      }
+      pinUpdate = {
+        pinHash: hashPin(pin),
+        pinExpiresAt: pinExpiry(validTo ?? current.validTo ?? (event.endsAt as Date)),
+        attempts: 0,
+      };
+    }
+
     // Scoped to this event: a staff row belonging to another event is not found.
     const updated = await prisma.eventStaff.updateMany({
       where: { id: staffId, eventId: event.id as string },
@@ -127,7 +166,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         ...(active === undefined ? {} : { active }),
         ...(validFrom === undefined ? {} : { validFrom }),
         ...(validTo === undefined ? {} : { validTo }),
-        ...(pin === null ? {} : { pinHash: hashPin(pin), pinExpiresAt: pinExpiry(), attempts: 0 }),
+        ...(pinUpdate ?? {}),
       },
     });
 
@@ -174,6 +213,14 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     return apiSuccess({ data: { deleted: true } });
   } catch (error) {
     if (error instanceof EventAuthError) return notFound(error);
+    if (isForeignKeyViolation(error)) {
+      return apiError(
+        'No se puede eliminar',
+        409,
+        'Esta persona tiene actividad registrada (canjes o sesiones de caja). Desactívala en lugar de eliminarla.',
+        'STAFF_HAS_ACTIVITY'
+      );
+    }
     return apiDbError(error, 'Staff deletion failed');
   }
 }

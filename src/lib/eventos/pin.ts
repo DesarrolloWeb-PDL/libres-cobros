@@ -14,7 +14,6 @@ import { createHash } from 'node:crypto';
  */
 
 export const PIN_ATTEMPT_LIMIT = 5;
-export const PIN_TTL_HOURS = 12;
 
 function pepper(): string {
   const secret = process.env.EVENTS_PIN_PEPPER ?? process.env.NEXTAUTH_SECRET;
@@ -44,6 +43,17 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function pinExpiry(from: Date = new Date()): Date {
-  return new Date(from.getTime() + PIN_TTL_HOURS * 60 * 60 * 1000);
+/**
+ * Credential expiry, anchored to the assignment's own end — or to the event's
+ * end when the assignment carries no window.
+ *
+ * NEVER anchor this to "now": staff are enrolled days in advance, and a clock
+ * starting at creation would expire the PIN before the event opens, locking
+ * the operator out at the door with a credential that was never used.
+ *
+ * The anchor doubles as the assignment's outer bound, so the credential cannot
+ * outlive the person it belongs to (spec STA-3).
+ */
+export function pinExpiry(anchor: Date): Date {
+  return new Date(anchor.getTime());
 }

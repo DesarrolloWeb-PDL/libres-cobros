@@ -31,7 +31,7 @@ import {
   PATCH as updateStaff,
   DELETE as deleteStaff,
 } from '@/app/api/eventos/[id]/staff/route';
-import { hashPin, verifyPin, PIN_ATTEMPT_LIMIT, PIN_TTL_HOURS } from '@/lib/eventos/pin';
+import { hashPin, verifyPin, PIN_ATTEMPT_LIMIT } from '@/lib/eventos/pin';
 import {
   EVENT_CAPABILITIES,
   EVENT_ROLE_CAPABILITIES,
@@ -68,9 +68,12 @@ function gateOff(): void {
   mockPrisma.siteConfig.findFirst.mockResolvedValue(null);
 }
 
+/** Fixed so the anchoring assertions below are deterministic. */
+const EVENT_ENDS_AT = new Date('2026-06-01T04:00:00.000Z');
+
 function ownsEvent(id = 'e1', organizerId = 'org-1'): void {
   mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: organizerId, clubId: null });
-  mockPrisma.event.findUnique.mockResolvedValue({ id, organizerId });
+  mockPrisma.event.findUnique.mockResolvedValue({ id, organizerId, endsAt: EVENT_ENDS_AT });
 }
 
 const STAFF_ROW = {
@@ -165,6 +168,25 @@ describe('3.1 staff ABM', () => {
     expect(mockPrisma.eventStaff.deleteMany).toHaveBeenCalledWith({
       where: { id: 'staff-1', eventId: 'e1' },
     });
+  });
+
+  it('answers 409 (not 500) when the staff member has an audit trail', async () => {
+    ownsEvent('e1');
+    // ON DELETE RESTRICT on EventRedemption/EventCashSession.staffId makes the
+    // real database reject this; the previous mock returned {count:1} and hid it.
+    mockPrisma.eventStaff.deleteMany.mockRejectedValue(
+      Object.assign(new Error('Delete denied: foreign key constraint failed'), {
+        code: 'P2003',
+      })
+    );
+
+    const response = await deleteStaff(request({ query: { staffId: 'staff-1' } }), withParams('e1'));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('STAFF_HAS_ACTIVITY');
+    expect(body.error).not.toMatch(/foreign key|P2003/i);
+    expect(body.details).toMatch(/Desactívala/i);
   });
 
   it('denies access to a staff row belonging to another event', async () => {
@@ -336,9 +358,34 @@ describe('PIN hashing', () => {
     expect(verifyPin('1234', '')).toBe(false);
   });
 
-  it('uses a finite credential lifetime', () => {
-    expect(PIN_TTL_HOURS).toBeGreaterThan(0);
-    expect(PIN_TTL_HOURS).toBeLessThanOrEqual(24);
+  it('anchors the credential to the EVENT, not to the moment of creation', async () => {
+    ownsEvent('e1');
+    mockPrisma.eventStaff.create.mockResolvedValue({ id: 'staff-1' });
+
+    await createStaff(
+      request({ body: { name: 'Ana', role: 'PUERTA', pin: '1234' } }),
+      withParams('e1')
+    );
+
+    const written = mockPrisma.eventStaff.create.mock.calls[0][0].data;
+    // Regression guard: a creation-time clock would expire the PIN days before
+    // a staff member enrolled in advance ever reaches the door.
+    expect(written.pinExpiresAt.getTime()).toBe(EVENT_ENDS_AT.getTime());
+  });
+
+  it('prefers the assignment window over the event end when both exist', async () => {
+    ownsEvent('e1');
+    mockPrisma.eventStaff.create.mockResolvedValue({ id: 'staff-1' });
+    const validTo = new Date('2026-05-31T23:00:00.000Z');
+
+    await createStaff(
+      request({ body: { name: 'Ana', role: 'PUERTA', pin: '1234', validTo } }),
+      withParams('e1')
+    );
+
+    const written = mockPrisma.eventStaff.create.mock.calls[0][0].data;
+    expect(written.pinExpiresAt.getTime()).toBe(validTo.getTime());
+    expect(written.pinExpiresAt.getTime()).toBeLessThan(EVENT_ENDS_AT.getTime());
   });
 });
 
