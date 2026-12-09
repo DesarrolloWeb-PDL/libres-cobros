@@ -41,7 +41,13 @@ export const QR_TOKEN_FORMAT = 'base64url(payload).base64url(signature)';
 /** The exact field set a payload may carry — nothing more, nothing less. */
 export const TICKET_TOKEN_FIELDS = ['ticketId', 'eventId', 'nonce'] as const;
 
-function qrSecret(): string {
+/**
+ * The env secret accessor for every event token (ticket QR and POS order):
+ * `EVENTS_QR_SECRET`, falling back to `NEXTAUTH_SECRET`. Exported so
+ * `src/lib/eventos/order-token.ts` signs with the SAME secret source instead
+ * of inventing a second env var (task 6.4 / design open question 406).
+ */
+export function qrSecret(): string {
   const secret = process.env.EVENTS_QR_SECRET ?? process.env.NEXTAUTH_SECRET;
   if (!secret) {
     throw new Error('EVENTS_QR_SECRET or NEXTAUTH_SECRET is required');

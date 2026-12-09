@@ -420,10 +420,13 @@ describe('3.3 session lifetime follows the assignment', () => {
 });
 
 describe('3.4 role matrix', () => {
-  it('grants each role exactly one capability', () => {
+  it('grants CAJA and CANTINA POS sales, never PUERTA', () => {
+    // Phase 6, design line 349: `sale` extends CAJA (cash + POS) and
+    // CANTINA (POS + handover); PUERTA stays entry-only.
     expect(EVENT_ROLE_CAPABILITIES.PUERTA).toEqual(['entry']);
-    expect(EVENT_ROLE_CAPABILITIES.CAJA).toEqual(['cash']);
-    expect(EVENT_ROLE_CAPABILITIES.CANTINA).toEqual(['delivery']);
+    expect(EVENT_ROLE_CAPABILITIES.CAJA).toEqual(['cash', 'sale']);
+    expect(EVENT_ROLE_CAPABILITIES.CANTINA).toEqual(['sale', 'delivery']);
+    expect(roleAllows('PUERTA', 'sale')).toBe(false);
   });
 
   it('denies CAJA the door and cantina capabilities', () => {
@@ -449,7 +452,7 @@ describe('3.4 role matrix', () => {
   it('offers NO capability for member, fee, payment or closing data', () => {
     // Structural denial: the domain has no such capability to grant, so no
     // role can ever reach member/fee/monthly-closing data through a guard.
-    expect(EVENT_CAPABILITIES).toEqual(['entry', 'cash', 'delivery']);
+    expect(EVENT_CAPABILITIES).toEqual(['entry', 'cash', 'sale', 'delivery']);
     for (const role of ['PUERTA', 'CAJA', 'CANTINA'] as const) {
       expect(EVENT_ROLE_CAPABILITIES[role].some((c) => c.startsWith('member'))).toBe(false);
       expect(EVENT_ROLE_CAPABILITIES[role].some((c) => c.startsWith('fee'))).toBe(false);
