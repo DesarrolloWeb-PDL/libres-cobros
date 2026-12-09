@@ -1,7 +1,8 @@
 /**
  * Guarded quantity moves — the ONLY write path for `EventTicketType.remaining`,
- * `EventProduct.stock` and `EventProduct.pendingDelivery` (design D4; specs
- * "Atomic stock via conditional updateMany" and TIC-1).
+ * `EventProduct.stock`, `EventProduct.pendingDelivery` and
+ * `EventSector.occupied` (design D4; specs "Atomic stock via conditional
+ * updateMany", TIC-1 and SEC-2).
  *
  * WHY THE GUARD EXISTS
  *
@@ -44,6 +45,19 @@
  * exist yet, so no `gte` could ever match), which is why it lives in
  * `initialRemainingData` here: the column name and the cap-absent semantics
  * stay in this one file.
+ *
+ * THE SECTOR TWIST (`occupied` vs `capacity`, spec SEC-2)
+ *
+ * Seat occupancy carries an invariant across TWO columns:
+ * `occupied + qty <= capacity`. No WHERE clause can compare two columns, so
+ * the helpers below receive the `capacity` the caller just read and build ONE
+ * statement carrying BOTH predicates — a compare-and-set
+ * (`capacity: <read>`) and the upper bound (`occupied: { lte: <read> - qty }`).
+ * The CAS makes a stale read FAIL CLOSED: if the capacity changed between the
+ * read and the update, the statement matches zero rows and the move is
+ * rejected. A wrong capacity can therefore only cause a false rejection,
+ * never an oversell, and the only arithmetic on the way lives here — the
+ * write itself is still `{ increment: qty }` produced by the database.
  */
 
 /**
@@ -141,6 +155,116 @@ export function initialRemainingData(
   cap: number | null | undefined
 ): { remaining: number } {
   return { remaining: cap ?? UNCAPPED_REMAINING };
+}
+
+// ---------------------------------------------------------------------------
+// Sector occupancy (task 5.2 / spec SEC-2 / design D4)
+// ---------------------------------------------------------------------------
+
+/** Identifies one sector of one event; `qty` is a positive integer. */
+export interface SectorMove {
+  /** `EventSector.id`. */
+  id: string;
+  /** Owning event: every statement is scoped so a payload cannot cross events. */
+  eventId: string;
+  /** Seats to occupy or release. Positive integer; anything else throws `RangeError`. */
+  qty: number;
+}
+
+/** A move that TAKES capacity: needs the `capacity` the caller just read. */
+export interface SectorOccupyMove extends SectorMove {
+  /**
+   * The sector's `capacity` as read by the caller (in the same transaction).
+   *
+   * The WHERE clause carries it as a compare-and-set, so this value is only
+   * ever safe when it equals the row's current capacity — see the file header
+   * ("THE SECTOR TWIST"). Passing a stale or wrong value can only make the
+   * update match zero rows (a false rejection), never admit an oversell.
+   */
+  capacity: number;
+}
+
+/**
+ * Take `qty` seats of a sector's capacity (spec SEC-2 "Placement within
+ * capacity").
+ *
+ * ONE statement: `WHERE id = ... AND eventId = ... AND capacity = <read> AND
+ * occupied <= <read> - qty` with `SET occupied = occupied + qty`. Resolves
+ * `true` only when exactly one row matched; a zero-row match (no free seats,
+ * a capacity edited concurrently, missing row) resolves `false` and leaves
+ * occupancy untouched — the caller maps that to a 409.
+ */
+export async function occupySector(
+  delegate: GuardedDelegate,
+  move: SectorOccupyMove
+): Promise<boolean> {
+  const { id, eventId, qty, capacity } = move;
+  assertPositiveInteger(qty);
+
+  const { count } = await delegate.updateMany({
+    where: { id, eventId, capacity, occupied: { lte: capacity - qty } },
+    data: { occupied: { increment: qty } },
+  });
+  return count === 1;
+}
+
+/**
+ * Return `qty` seats to a sector (expired-hold release).
+ *
+ * Unlike the pools' `release`, this one IS guarded by `gte`: occupancy below
+ * zero is nonsense (there is no "exhausted" state to refill from), so
+ * `occupied >= qty` refuses a release the row cannot cover. Resolves `false`
+ * when nothing matches, so a caller can distinguish "nothing to return" from
+ * success — the claim logic in `seat-holds.ts` relies on that.
+ */
+export async function releaseSectorOccupancy(
+  delegate: GuardedDelegate,
+  move: SectorMove
+): Promise<boolean> {
+  const { id, eventId, qty } = move;
+  assertPositiveInteger(qty);
+
+  const { count } = await delegate.updateMany({
+    where: { id, eventId, occupied: { gte: qty } },
+    data: { occupied: { decrement: qty } },
+  });
+  return count === 1;
+}
+
+/**
+ * Lower (or raise) a sector's declared capacity while keeping the invariant
+ * `occupied <= capacity`.
+ *
+ * The write is a conditional scalar update guarded by `occupied <= <new
+ * capacity>`: a zero-row match IS the rejection (409), so a capacity below the
+ * current occupancy never lands and no arithmetic touches `occupied` at all.
+ * Concurrent placements serialize on the row: either the edit sees the new
+ * occupancy and is refused, or the placement sees the new capacity and its CAS
+ * fails — both outcomes keep the invariant.
+ */
+export async function updateSectorCapacity(
+  delegate: GuardedDelegate,
+  change: { id: string; eventId: string; capacity: number }
+): Promise<boolean> {
+  assertPositiveInteger(change.capacity);
+
+  const { count } = await delegate.updateMany({
+    where: { id: change.id, eventId: change.eventId, occupied: { lte: change.capacity } },
+    data: { capacity: change.capacity },
+  });
+  return count === 1;
+}
+
+/**
+ * INSERT-time value for `EventSector.occupied`: always `0`.
+ *
+ * Same single exception to the guarded-move rule as `initialRemainingData`:
+ * an INSERT has no existing row for a `gte` predicate to match. Returned as an
+ * object so callers spread it into `create({ data })` and the column name
+ * stays in this one file.
+ */
+export function initialOccupiedData(): { occupied: number } {
+  return { occupied: 0 };
 }
 
 /**

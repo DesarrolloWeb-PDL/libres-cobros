@@ -42,9 +42,9 @@ Conventions: one line per task — ID, linked requirement IDs / design decision 
 
 ## Phase 5: Event sectors (design slice S4)
 
-- [ ] 5.1 **[SEC-1]** Layout ABM: `EventSector` with kind `SECTOR|TABLE|LOCATION`, `capacity`, bound to exactly one `eventId`; layouts never shared across events. — Verify: tests — sector created for one event is stored against that event only; adding a table to event A leaves event B's layout unchanged.
-- [ ] 5.2 **[SEC-2, D4]** Capacity accounting through `src/lib/eventos/stock.ts` only: `occupied` moves exclusively via `updateMany ... occupied >= n` increment/decrement; zero-row match is the rejection. — Verify: tests — placement within capacity succeeds (7→8); placement beyond capacity rejected with occupancy unchanged; two concurrent reservations for the last seat → exactly one succeeds.
-- [ ] 5.3 **[SEC-3]** `EventSeatHold` with `expiresAt`, lazy release of expired holds returning capacity, and confirmation converting an active hold into a confirmed placement. — Verify: tests — expired hold released and the seat reservable by a new buyer; hold confirmed within TTL survives expiry; expired hold cannot block a new buyer.
+- [x] 5.1 **[SEC-1]** Layout ABM: `EventSector` with kind `SECTOR|TABLE|LOCATION`, `capacity`, bound to exactly one `eventId`; layouts never shared across events. — Verify: tests — sector created for one event is stored against that event only; adding a table to event A leaves event B's layout unchanged.
+- [x] 5.2 **[SEC-2, D4]** Capacity accounting through `src/lib/eventos/stock.ts` only: `occupied` moves exclusively via `updateMany ... occupied >= n` increment/decrement; zero-row match is the rejection. — Verify: tests — placement within capacity succeeds (7→8); placement beyond capacity rejected with occupancy unchanged; two concurrent reservations for the last seat → exactly one succeeds.
+- [x] 5.3 **[SEC-3]** `EventSeatHold` with `expiresAt`, lazy release of expired holds returning capacity, and confirmation converting an active hold into a confirmed placement. — Verify: tests — expired hold released and the seat reservable by a new buyer; hold confirmed within TTL survives expiry; expired hold cannot block a new buyer.
 
 ## Phase 6: Event cantina (design slice S5)
 
