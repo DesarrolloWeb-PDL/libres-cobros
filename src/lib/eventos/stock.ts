@@ -283,3 +283,159 @@ export function isWithinPerOrderLimit(
   if (perOrderLimit === null || perOrderLimit === undefined) return true;
   return qty <= perOrderLimit;
 }
+
+// ---------------------------------------------------------------------------
+// Cantina two-pool stock (task 6.2 / spec event-cantina "Atomic stock via
+// conditional updateMany" / design D4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Thrown when a guarded cantina move matches zero rows INSIDE `sellProduct`.
+ *
+ * WHY A THROW AND NOT A BOOLEAN
+ *
+ * `reserve`/`release`/`deliverProduct` answer a boolean because they run a
+ * single statement: zero rows means nothing was written, so the caller maps
+ * `false` to a 409. A combo sale is MULTIPLE statements — the combo itself
+ * plus one per component — and a rejection after the first statement leaves
+ * earlier moves in place. A boolean could not tell the caller whether the
+ * transaction holds partial state, so `sellProduct` throws instead: the error
+ * surfaces OUTSIDE `prisma.$transaction`, the transaction rolls back, and the
+ * pools are exactly as they were. The caller maps the error to a 409 with a
+ * domain message.
+ */
+export class StockConflictError extends Error {
+  constructor() {
+    super('Insufficient stock for the requested quantity');
+    this.name = 'StockConflictError';
+  }
+}
+
+/** Identifies one cantina product of one event; `qty` is a positive integer. */
+export interface ProductMove {
+  /** Owning event: every statement carries it, so a payload can never cross events. */
+  eventId: string;
+  /** `EventProduct.id` of the product being sold or handed over. */
+  productId: string;
+  /** Units to move. Positive integer; anything else throws `RangeError`. */
+  qty: number;
+}
+
+/** One row of `EventProductComponent` as consumed by the sale fan-out. */
+export interface ComboComponentRow {
+  componentId: string;
+  /** Units of this component per single combo (the column's own semantics). */
+  qty: number;
+}
+
+/**
+ * Read side of the combo fan-out: `tx.eventProductComponent`. Declared as a
+ * method so Prisma's generic `findMany` stays assignable through bivariance,
+ * mirroring how `GuardedDelegate` wraps `updateMany`.
+ */
+export interface ComboComponentLookup {
+  findMany(args: { where: Record<string, unknown> }): Promise<readonly ComboComponentRow[]>;
+}
+
+/** The delegates a cantina sale needs: `tx.eventProduct` + its components. */
+export interface CantinaSaleClient {
+  products: GuardedDelegate;
+  components: ComboComponentLookup;
+}
+
+/**
+ * Record a cantina sale (spec "Sale decrements stock atomically" + "Combo
+ * references catalog items"; task 6.2).
+ *
+ * WHAT MOVES, IN WHAT ORDER
+ *
+ * 1. The component list is read FIRST, scoped `eventId + comboId`: a combo
+ *    can only ever consume components stored against the SAME event (the
+ *    composite FK guarantees it at rest; this WHERE re-checks it live).
+ *    Component quantities are validated before any write, so corrupt data
+ *    fails as a `RangeError` with nothing moved.
+ * 2. The sold product moves BOTH pools in ONE statement —
+ *    `WHERE id AND eventId AND stock >= qty` with
+ *    `SET stock = stock - qty, pendingDelivery = pendingDelivery + qty`.
+ *    The database serialises concurrent writers on the row lock: a zero-row
+ *    match IS the rejection (throw, nothing written).
+ * 3. A combo fans out: every component gets the same two-pool statement for
+ *    `component.qty x sale qty` units (input arithmetic only — the stock
+ *    VALUES are never read here, design D4).
+ *
+ * TRANSACTION CONTRACT
+ *
+ * A zero-row match at ANY point throws `StockConflictError`. Callers MUST
+ * invoke this inside `prisma.$transaction`: for a combo the throw is what
+ * rolls back the combo move and every component moved before the failure,
+ * leaving the pools untouched. For a simple product the first statement is
+ * the only write, so a throw there always means nothing was written.
+ */
+export async function sellProduct(client: CantinaSaleClient, move: ProductMove): Promise<void> {
+  const { eventId, productId, qty } = move;
+  assertPositiveInteger(qty);
+
+  const components = await client.components.findMany({
+    where: { eventId, comboId: productId },
+  });
+  for (const component of components) {
+    assertPositiveInteger(component.qty);
+  }
+
+  const comboMove = await client.products.updateMany({
+    where: { id: productId, eventId, stock: { gte: qty } },
+    data: { stock: { decrement: qty }, pendingDelivery: { increment: qty } },
+  });
+  if (comboMove.count !== 1) throw new StockConflictError();
+
+  for (const component of components) {
+    const units = component.qty * qty;
+    const moved = await client.products.updateMany({
+      where: { id: component.componentId, eventId, stock: { gte: units } },
+      data: { stock: { decrement: units }, pendingDelivery: { increment: units } },
+    });
+    if (moved.count !== 1) throw new StockConflictError();
+  }
+}
+
+/**
+ * DELIVERY handover: spend `qty` units of a product's awaiting-handover pool
+ * (spec "DELIVERY redemption … delivered stock shall be decremented
+ * atomically"; wave 2's redemption route calls this per product line).
+ *
+ * ONE statement — `WHERE id AND eventId AND pendingDelivery >= qty` with
+ * `SET pendingDelivery = pendingDelivery - qty`. `stock` is deliberately NOT
+ * part of the predicate or the write: a handover releases what a sale already
+ * moved, it does not sell again. Resolves `true` only when exactly one row
+ * matched; a zero-row match (not enough awaiting handover, foreign event,
+ * missing product) resolves `false` and leaves both pools untouched — the
+ * caller maps that to a 409.
+ */
+export async function deliverProduct(
+  delegate: GuardedDelegate,
+  move: ProductMove
+): Promise<boolean> {
+  const { eventId, productId, qty } = move;
+  assertPositiveInteger(qty);
+
+  const { count } = await delegate.updateMany({
+    where: { id: productId, eventId, pendingDelivery: { gte: qty } },
+    data: { pendingDelivery: { decrement: qty } },
+  });
+  return count === 1;
+}
+
+/**
+ * INSERT-time value for `EventProduct.stock` and `EventProduct.pendingDelivery`.
+ *
+ * Same single exception as `initialRemainingData`/`initialOccupiedData`: an
+ * INSERT has no row for a `gte` predicate to match, so the pools are seeded
+ * here — the column names then live only in this file. `pendingDelivery`
+ * starts at zero because nothing is awaiting handover at creation.
+ */
+export function initialProductStockData(stock: number): {
+  stock: number;
+  pendingDelivery: number;
+} {
+  return { stock, pendingDelivery: 0 };
+}
