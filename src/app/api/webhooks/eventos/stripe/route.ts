@@ -10,6 +10,14 @@ import { verifyStripeWebhook } from '@/lib/stripe';
 export const dynamic = 'force-dynamic';
 
 /**
+ * The currency `createStripeCheckoutSession` pins for every checkout session
+ * (`currency: 'ars'` in src/lib/stripe.ts) — the very function the event
+ * checkout calls to create this session, so it is the expected currency of
+ * the payment reported here. Stripe sends lowercase ISO 4217 codes.
+ */
+const EXPECTED_CURRENCY = 'ars';
+
+/**
  * Event-owned Stripe webhook (task 4.4 / spec TIC-3).
  *
  * NEW NAMESPACE (`/api/webhooks/eventos/*`): the member Stripe webhook at
@@ -44,6 +52,10 @@ interface SessionLike {
   metadata?: { clubSlug?: string; feeId?: string; memberId?: string; paymentId?: string };
   client_reference_id?: string | null;
   payment_status?: string;
+  /** Total charged, in MINOR units (cents) — Stripe never sends major units. */
+  amount_total?: number | null;
+  /** Lowercase ISO 4217 code as Stripe reports it (e.g. `ars`). */
+  currency?: string | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -115,6 +127,44 @@ export async function POST(request: NextRequest) {
     const orderId = session.metadata?.feeId ?? session.client_reference_id;
     if (!orderId) {
       return apiError('Orden no encontrada', 404, 'Sesión sin referencia de orden', 'ORDER_NOT_FOUND');
+    }
+
+    // MONEY CHECK BEFORE ANY CONFIRMATION: a completed session whose amount
+    // or currency does not match the order must never confirm it (no claim,
+    // no tickets, no email) — and must keep answering 409 on re-delivery.
+    // Scoped by `eventId` too, mirroring `confirmEventOrderPaid`'s
+    // `expectedEventId`: a foreign reference is a 404, never an amount leak.
+    const order = await prisma.eventOrder.findUnique({
+      where: { id: orderId, eventId: event.id },
+      select: { total: true },
+    });
+    if (!order) {
+      // Same 404 `confirmEventOrderPaid` would answer for an unknown or
+      // foreign reference — answered here because without a row there is no
+      // total to verify (confirmation would change nothing anyway).
+      return apiError('Orden no encontrada', 404, 'Orden de evento desconocida', 'ORDER_NOT_FOUND');
+    }
+
+    // Stripe reports `amount_total` in MINOR units (cents); the checkout
+    // created the session from the Decimal total with
+    // `Math.round(amount * 100)` (src/lib/stripe.ts), so the order side is
+    // normalized with the exact same conversion — integer cents compared to
+    // integer cents, never float equality on major units. `Number` handles
+    // both Prisma's Decimal and plain-number mocks. Fail closed: a missing
+    // amount or currency is unverifiable money and is never confirmed.
+    const expectedCents = Math.round(Number(order.total) * 100);
+    const paidCents = session.amount_total;
+    if (
+      paidCents == null ||
+      paidCents !== expectedCents ||
+      session.currency?.toLowerCase() !== EXPECTED_CURRENCY
+    ) {
+      return apiError(
+        'Monto no coincide',
+        409,
+        'El monto o la moneda del pago no coincide con la orden',
+        'AMOUNT_MISMATCH'
+      );
     }
 
     const result = await confirmEventOrderPaid(orderId, { expectedEventId: event.id });

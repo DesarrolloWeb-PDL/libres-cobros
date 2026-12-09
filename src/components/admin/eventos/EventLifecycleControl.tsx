@@ -85,10 +85,17 @@ export function EventLifecycleControl({ eventId, organizerId, status }: EventLif
           </Badge>
         </div>
 
-        {next ? (
+        {/* The CLOSED -> SETTLED button stays hidden until Phase 7 re-enables
+            it: the generic transition route rejects `SETTLED`, so offering it
+            here would only produce a 400. */}
+        {next && next !== 'SETTLED' ? (
           <Button onClick={handleTransition} disabled={isSubmitting}>
             {isSubmitting ? 'Aplicando…' : TRANSITION_LABELS[next]}
           </Button>
+        ) : next === 'SETTLED' ? (
+          <p className="text-sm text-muted-foreground">
+            La liquidación estará disponible en una versión próxima.
+          </p>
         ) : (
           <p className="text-sm text-muted-foreground">
             Estado final: el evento ya no tiene transiciones disponibles.

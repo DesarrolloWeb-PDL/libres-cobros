@@ -85,7 +85,7 @@ Do **not** reuse `requireInstitution()` as-is; write an event-scoped guard that 
 | Double QR redemption across two doors at once | High | `@@unique([token, kind])` in a transaction; constraint is the defense |
 | In-memory `rate-limit.ts` mistaken for fraud control | Med | Serverless instances do not share it; documented as UX throttle only |
 | No `middleware.ts` in this repo → inconsistent guards | Med | Central event guard written in phase 0, applied to every event route |
-| Linking an organizer to a `Club` exposes it to `PENDING/INACTIVE` login gating (`auth.ts:66-78`) and `/admin/clubes` | Med | `EventOrganizer` is the root; `clubId` is a passive link, never a query source for event auth |
+| Linking an organizer to a `Club` exposes it to `PENDING/INACTIVE` login gating (`auth.ts:66-78`) and `/admin/clubes` | Med | `EventOrganizer` is the root; `clubId` is an additive link — event routes never query `Club`, and the organizer's own value is read only as ownership scope |
 | `Float` money reused from existing schema | Med | `Decimal` on all new models |
 | Dirty working tree (`schema.prisma` modified, untracked migration) polluting the first `Event*` migration | Med | Start on a clean tree before the first migration |
 | ARCA receipts expected by event buyers | Med | Explicitly out of scope; revisit when fiscal requirements are confirmed |

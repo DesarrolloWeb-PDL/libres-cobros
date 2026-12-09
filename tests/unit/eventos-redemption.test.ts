@@ -67,6 +67,9 @@ function gateOff(): void {
 }
 
 function staffRow(overrides: Record<string, unknown> = {}): void {
+  // `pinExpiresAt` and `event.endsAt` are part of the guard's select: with no
+  // explicit `validTo` they are the fallback bound, so both stay in the future
+  // here to keep the session valid unless a test overrides them.
   mockPrisma.eventStaff.findUnique.mockResolvedValue({
     id: STAFF_ID,
     eventId: EVENT_ID,
@@ -74,6 +77,8 @@ function staffRow(overrides: Record<string, unknown> = {}): void {
     active: true,
     validFrom: null,
     validTo: null,
+    pinExpiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000),
+    event: { endsAt: new Date(Date.now() + 6 * 60 * 60 * 1000) },
     ...overrides,
   });
 }

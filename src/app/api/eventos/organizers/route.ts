@@ -11,9 +11,10 @@ export const dynamic = 'force-dynamic';
  *
  * Scoping: a session carrying an institution sees only organizers linked to
  * that institution; a platform-level session (no institution) sees all. The
- * filter runs on `EventOrganizer.clubId` â€” the organizer's OWN foreign key â€”
- * and never issues a `prisma.club` query, so `clubId` stays a passive link
- * (design D1) and task 2.1's "no club query" still holds.
+ * filter runs on `EventOrganizer.clubId` - the organizer's OWN foreign key -
+ * and event routes never query `Club`: the organizer's own `clubId` value is
+ * read only as ownership scope (design D1), so task 2.1's "no club query"
+ * still holds.
  *
  * Creating an organizer does NOT require a pre-selected organizer: that would
  * be circular, since selecting one is what this endpoint is for.
@@ -39,9 +40,15 @@ export async function GET() {
     return apiSuccess({ data: organizers });
   } catch (error) {
     if (error instanceof EventAuthError) {
-      return error.status === 401
-        ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-        : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+      if (error.status === 401) {
+        return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+      }
+      if (error.status === 403) {
+        return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+      }
+      // 404 — gate off (design D9): PLAIN body, never `error.message` and
+      // never a gate-specific code.
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     return apiDbError(error, 'Organizer list failed');
   }
@@ -78,9 +85,15 @@ export async function POST(request: NextRequest) {
     return apiSuccess({ data: organizer });
   } catch (error) {
     if (error instanceof EventAuthError) {
-      return error.status === 401
-        ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-        : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+      if (error.status === 401) {
+        return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+      }
+      if (error.status === 403) {
+        return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+      }
+      // 404 — gate off (design D9): PLAIN body, never `error.message` and
+      // never a gate-specific code.
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     return apiDbError(error, 'Organizer creation failed');
   }

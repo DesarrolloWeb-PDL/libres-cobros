@@ -22,10 +22,19 @@ const TICKET_TYPE_SELECT = {
   updatedAt: true,
 } as const;
 
-function notFound(error: EventAuthError) {
-  return error.status === 401
-    ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-    : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+/**
+ * Maps the guard's error contract (design D8/D9) onto the HTTP response:
+ * 401 -> `UNAUTHORIZED`, 403 -> `FORBIDDEN`, anything else (gate off or an
+ * unknown/foreign event) -> a PLAIN 404 that never echoes `error.message`.
+ */
+function authError(error: EventAuthError) {
+  if (error.status === 401) {
+    return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+  }
+  if (error.status === 403) {
+    return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+  }
+  return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
 }
 
 /** `@@unique([eventId, name])` surfaces as P2002; map it before `apiDbError`. */
@@ -75,7 +84,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: ticketTypes });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Ticket type list failed');
   }
 }
@@ -120,7 +129,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: ticketType });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     if (isUniqueViolation(error)) {
       return apiError(
         'Nombre duplicado',
@@ -250,7 +259,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: ticketType });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     if (error instanceof StaleCapChangeError) {
       return apiError(
         'Cap modificado',
@@ -272,11 +281,21 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 }
 
 /**
- * Delete a ticket type — only while it has no tickets (task 4.1).
+ * Delete a ticket type — only while nothing live still references it
+ * (task 4.1).
  *
- * Issued tickets are an audit trail, so they are counted FIRST and answered
- * with a clear 409 code; the foreign-key mapping below is the backstop for a
- * ticket issued between the count and the delete.
+ * Two 409 checks run BEFORE any delete, in this order:
+ *
+ *   1. Issued tickets are an audit trail, so they are counted FIRST and
+ *      answered with a clear 409 code; the foreign-key mapping below is the
+ *      backstop for a ticket issued between the count and the delete.
+ *   2. `EventOrderItem.ticketTypeId` is `SET NULL`, so deleting a type that a
+ *      live order still references would silently null the item: a PENDING
+ *      order that later confirms (or a CANCELLED one revived by a late
+ *      gateway capture) would issue FEWER tickets than paid for, and a PAID
+ *      order with zero tickets would vanish from
+ *      `findPaidOrdersWithoutTickets()` (its filter needs `ticketTypeId !=
+ *      null`). Any order that could still issue tickets refuses the delete.
  */
 export async function DELETE(request: NextRequest, { params }: Params) {
   try {
@@ -300,6 +319,27 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       );
     }
 
+    const liveOrders = await prisma.eventOrder.count({
+      where: {
+        eventId: event.id as string,
+        items: { some: { ticketTypeId } },
+        // CANCELLED is NOT terminal (a late capture revives it), and a PAID
+        // order with zero tickets still belongs to the manual issue queue.
+        OR: [
+          { status: { in: ['PENDING', 'CANCELLED'] } },
+          { status: 'PAID', tickets: { none: {} } },
+        ],
+      },
+    });
+    if (liveOrders > 0) {
+      return apiError(
+        'No se puede eliminar',
+        409,
+        'Este tipo de entrada está referenciado por órdenes que aún pueden emitir entradas; no se puede eliminar.',
+        'TICKET_TYPE_HAS_ORDERS'
+      );
+    }
+
     const deleted = await prisma.eventTicketType.deleteMany({
       where: { id: ticketTypeId, eventId: event.id as string },
     });
@@ -309,7 +349,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: { deleted: true } });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     if (isForeignKeyViolation(error)) {
       return apiError(
         'No se puede eliminar',

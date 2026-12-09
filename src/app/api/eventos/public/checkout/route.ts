@@ -5,7 +5,7 @@ import { apiDbError, apiError, apiSuccess } from '@/lib/api-response';
 import { prisma } from '@/lib/db';
 import { EventAuthError, requireEventGate } from '@/lib/eventos/guard';
 import { getOrganizerGatewaySecrets } from '@/lib/eventos/gateway-credentials';
-import { isWithinPerOrderLimit, release, reserve } from '@/lib/eventos/stock';
+import { isWithinPerOrderLimit, release, reserve, type GuardedDelegate } from '@/lib/eventos/stock';
 import { createMercadoPagoPreference, type PreferenceLineItem } from '@/lib/mercadopago';
 import { createStripeCheckoutSession } from '@/lib/stripe';
 import { CheckoutCreateSchema, validationDetail } from '@/types/eventos';
@@ -31,9 +31,11 @@ export const dynamic = 'force-dynamic';
  *
  * RELEASE HOOKS (task 4.8 owns the sweep)
  *
- * - No order row yet (validation passed but the insert/guard failed):
- *   the holds are released HERE, inline, because there is no order for a
- *   sweep to find.
+ * - No order row yet (validation passed but the guard failed): the holds
+ *   are released HERE, inline on the SAME transaction client, because there
+ *   is no order for a sweep to find.
+ * - Order insert failed: the reservations and the insert share ONE
+ *   transaction, so the rollback hands every hold back automatically.
  * - Order row exists but the gateway session could not be created: the order
  *   stays PENDING and its hold is reclaimed by the lazy TTL sweep
  *   (`src/lib/eventos/order-sweep.ts`, task 4.8) — a buyer retrying with the
@@ -62,16 +64,48 @@ function toDecimal(value: Prisma.Decimal | number | string): Prisma.Decimal {
  * Hands held units back. Used ONLY when no order row was committed — once an
  * `EventOrder` exists, its release belongs to the TTL sweep (task 4.8) so
  * that claim-before-release keeps concurrent paths from double-releasing.
+ *
+ * The client comes FIRST so the release can run on the SAME transaction
+ * client that took the holds. A failed release is logged with
+ * `console.error` (orderId + items) — never swallowed silently.
  */
-async function releaseReservations(reserved: ReservedMove[]): Promise<void> {
+async function releaseReservations(
+  client: GuardedDelegate,
+  reserved: ReservedMove[],
+  context: { orderId: string | null; items: ReservedMove[] }
+): Promise<void> {
   for (const move of reserved) {
-    await release(prisma.eventTicketType, {
-      idColumn: 'id',
-      id: move.ticketTypeId,
-      qty: move.qty,
-      guardColumn: 'remaining',
-    }).catch(() => undefined);
+    try {
+      await release(client, {
+        idColumn: 'id',
+        id: move.ticketTypeId,
+        qty: move.qty,
+        guardColumn: 'remaining',
+      });
+    } catch (error) {
+      console.error('event checkout compensating release failed', {
+        orderId: context.orderId,
+        items: context.items,
+        move,
+        error,
+      });
+    }
   }
+}
+
+/**
+ * Canonical signature of the requested items: a sorted list of
+ * `[ticketTypeId, qty]` pairs, so the line order a client happens to send
+ * never changes the idempotency comparison (finding E). A stored line with
+ * a NULL `ticketTypeId` (product line, or a type deleted under a live order)
+ * can never match a requested ticket type, so it compares as `''`.
+ */
+function itemsSignature(items: Array<{ ticketTypeId: string | null; qty: number }>): string {
+  return items
+    .map((item) => [item.ticketTypeId ?? '', item.qty] as const)
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([ticketTypeId, qty]) => `${ticketTypeId}:${qty}`)
+    .join(',');
 }
 
 interface GatewaySession {
@@ -117,7 +151,9 @@ async function createGatewaySession(input: {
       clubSlug: input.eventSlug,
       secretKey: input.secret,
       successUrl: `${eventUrl}?checkout=success`,
-      cancelUrl: `${eventUrl}?checkout=cancelled`,
+      // Must match one of the four banner values the public event page
+      // accepts (tasks.md 4.9): success | cancel | failure | pending.
+      cancelUrl: `${eventUrl}?checkout=cancel`,
     });
     return { ref: session.sessionId, url: session.url };
   }
@@ -226,11 +262,25 @@ export async function POST(request: NextRequest) {
     if (idempotencyKey) {
       const existing = await prisma.eventOrder.findUnique({
         where: { idempotencyKey },
-        select: { id: true, status: true, eventId: true, total: true, buyerName: true },
+        select: {
+          id: true,
+          status: true,
+          eventId: true,
+          total: true,
+          buyerName: true,
+          items: { select: { ticketTypeId: true, qty: true } },
+        },
       });
 
       if (existing) {
-        if (existing.eventId !== event.id || existing.status === 'CANCELLED') {
+        // Same key, DIFFERENT payload must never silently return the
+        // original order (finding E): the event (id or slug, already
+        // resolved) and the items, normalized as a sorted list of
+        // `[ticketTypeId, qty]`, have to match the order on file.
+        const payloadMatches =
+          existing.eventId === event.id &&
+          itemsSignature(existing.items) === itemsSignature(items);
+        if (!payloadMatches || existing.status === 'CANCELLED') {
           return apiError(
             'Clave de idempotencia reutilizada',
             409,
@@ -275,32 +325,40 @@ export async function POST(request: NextRequest) {
       total = total.add(toDecimal(typeById.get(item.ticketTypeId)!.price).mul(item.qty));
     }
 
-    // Reserve FIRST (design diagram 1): the guarded `updateMany ... remaining
-    // >= qty` inside stock.ts IS the cap check — no arithmetic, no
-    // read-modify-write. A zero-row match is the rejection (design D4).
-    const reserved: ReservedMove[] = [];
-    for (const item of items) {
-      const held = await reserve(prisma.eventTicketType, {
-        idColumn: 'id',
-        id: item.ticketTypeId,
-        qty: item.qty,
-        guardColumn: 'remaining',
-      });
-      if (!held) {
-        // No order row exists yet, so this release is inline — the TTL sweep
-        // (4.8) only ever sees orders, and there is none here.
-        await releaseReservations(reserved);
-        return apiError('Entradas no disponibles', 409, 'Sin stock suficiente', 'TICKETS_UNAVAILABLE');
-      }
-      reserved.push({ ticketTypeId: item.ticketTypeId, qty: item.qty });
-    }
-
-    // Insert `EventOrder` (PENDING, idempotencyKey @unique, total Decimal)
-    // together with its items. If this fails, the reservations above are
-    // handed back immediately — there is no order for the sweep to find.
+    // Reserve FIRST (design diagram 1) and insert the order in ONE
+    // transaction: the guarded `updateMany ... remaining >= qty` inside
+    // stock.ts IS the cap check — no arithmetic, no read-modify-write. A
+    // zero-row match is the rejection (design D4).
+    //
+    // ONE TRANSACTION (finding D): the reservations and the `EventOrder`
+    // insert commit or roll back together, so an insert failure can never
+    // leave held units behind — the rollback is the compensation. The
+    // gateway call below stays OUTSIDE the transaction: DB locks must never
+    // be held across an HTTP call.
     let order: { id: string };
     try {
-      order = await prisma.$transaction(async (tx) => {
+      const outcome = await prisma.$transaction(async (tx) => {
+        const held: ReservedMove[] = [];
+        for (const item of items) {
+          const reservedOk = await reserve(tx.eventTicketType, {
+            idColumn: 'id',
+            id: item.ticketTypeId,
+            qty: item.qty,
+            guardColumn: 'remaining',
+          });
+          if (!reservedOk) {
+            // No order row exists, so hand back what THIS attempt already
+            // held and commit the net-zero result — the TTL sweep (4.8) only
+            // ever sees orders, and there is none here.
+            await releaseReservations(tx.eventTicketType, held, { orderId: null, items });
+            return { kind: 'insufficient' as const };
+          }
+          held.push({ ticketTypeId: item.ticketTypeId, qty: item.qty });
+        }
+
+        // Insert `EventOrder` (PENDING, idempotencyKey @unique, total Decimal)
+        // together with its items. A throw here rolls the reservations above
+        // back with it — there is no order for the sweep to find.
         const created = await tx.eventOrder.create({
           data: {
             eventId: event.id,
@@ -322,10 +380,16 @@ export async function POST(request: NextRequest) {
             unitPrice: toDecimal(typeById.get(item.ticketTypeId)!.price),
           })),
         });
-        return created;
+        return { kind: 'created' as const, order: created };
       });
+
+      if (outcome.kind === 'insufficient') {
+        return apiError('Entradas no disponibles', 409, 'Sin stock suficiente', 'TICKETS_UNAVAILABLE');
+      }
+      order = outcome.order;
     } catch (error) {
-      await releaseReservations(reserved);
+      // The transaction already rolled the reservations back automatically;
+      // nothing to release here by hand.
       if (isUniqueViolation(error)) {
         return apiError(
           'Clave de idempotencia duplicada',

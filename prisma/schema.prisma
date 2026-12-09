@@ -558,8 +558,11 @@ enum EventCashSessionStatus {
   CLOSED
 }
 
-// Tenant root of the events domain. `clubId` is a PASSIVE link for organizers
-// that already are SaaS institutions; it is never an auth query source.
+// Tenant root of the events domain. `clubId` is an ADDITIVE link for organizers
+// that already are SaaS institutions: event routes never query `Club`, never
+// read `Club.status`, and never inherit institution-login semantics from it.
+// The organizer's OWN `clubId` value is read only as ownership scope inside
+// `requireEventOrganizer` (which organizers an institution session may manage).
 model EventOrganizer {
   id        String   @id @default(cuid())
   name      String
@@ -847,6 +850,11 @@ model EventStaff {
   @@index([role])
 }
 
+// WARNING: the partial unique index `EventCashSession_one_open_per_staff_event`
+// (at most one OPEN session per staff member per event) exists ONLY in the raw
+// SQL of prisma/migrations/20261207190100_one_open_cash_session_per_staff_event/
+// migration.sql — Prisma cannot express partial indexes in schema.prisma.
+// `prisma migrate dev` WILL propose DROP INDEX for it: never accept that drop.
 model EventCashSession {
   id           String                 @id @default(cuid())
   eventId      String

@@ -74,6 +74,8 @@ interface OrderRow {
   id: string;
   eventId: string;
   status: 'PENDING' | 'PAID' | 'CANCELLED';
+  /** Mocks hand back plain numbers where Prisma returns Decimal (house style). */
+  total: number;
   buyerEmail: string | null;
   items: Array<{ ticketTypeId: string | null; qty: number }>;
   event: { name: string; slug: string };
@@ -98,6 +100,10 @@ function seedOrder(overrides: Partial<OrderRow> = {}): OrderRow {
     id: 'order-1',
     eventId: 'e1',
     status: 'PENDING',
+    // Must match the gateway fixtures below (MP `transactionAmount: 3001`,
+    // Stripe `amount_total: 300100` cents): the webhook now verifies the
+    // gateway-reported amount against this total BEFORE confirming.
+    total: 3001,
     buyerEmail: 'ana@example.com',
     items: [{ ticketTypeId: 'tt-1', qty: 2 }],
     event: { name: 'Mi Fiesta', slug: 'mi-fiesta' },
@@ -398,7 +404,9 @@ describe('4.4 event webhook — Mercado Pago (spec TIC-3 / load-bearing #3)', ()
   });
 
   it('refuses to confirm an order that belongs to ANOTHER event', async () => {
-    const foreign = seedOrder({ id: 'order-foreign', eventId: 'e2' });
+    // total matches this fixture's `transactionAmount` so the amount check
+    // passes and the 404 still comes from the wrong-event guard, as before.
+    const foreign = seedOrder({ id: 'order-foreign', eventId: 'e2', total: 100 });
     mockGetMpPayment.mockResolvedValue({
       id: 'pay-1',
       status: 'approved',
@@ -433,6 +441,57 @@ describe('4.4 event webhook — Mercado Pago (spec TIC-3 / load-bearing #3)', ()
     expect((await response.json()).code).toBe('ORDER_NOT_FOUND');
     expect(mockSendEmail).not.toHaveBeenCalled();
   });
+
+  it('refuses to confirm an approved payment whose amount does not match the order total', async () => {
+    const order = seedOrder(); // total 3001, gateway claims 1500
+    mockGetMpPayment.mockResolvedValue({
+      id: 'pay-1',
+      status: 'approved',
+      externalReference: 'order-1',
+      metadata: null,
+      transactionAmount: 1500,
+      preapprovalId: null,
+    });
+
+    const response = await mpWebhook(mpRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('AMOUNT_MISMATCH');
+    // The order keeps its status: never claimed, never ticketed, never mailed.
+    expect(order.status).toBe('PENDING');
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled(); // confirm never ran
+    expect(mockPrisma.eventOrder.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+    expect(tickets).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('keeps answering 409 AMOUNT_MISMATCH when the same mismatched payment is re-delivered', async () => {
+    seedOrder();
+    mockGetMpPayment.mockResolvedValue({
+      id: 'pay-1',
+      status: 'approved',
+      externalReference: 'order-1',
+      metadata: null,
+      transactionAmount: 1500,
+      preapprovalId: null,
+    });
+
+    const first = await mpWebhook(mpRequest());
+    const second = await mpWebhook(mpRequest());
+
+    expect(first.status).toBe(409);
+    expect((await first.json()).code).toBe('AMOUNT_MISMATCH');
+    expect(second.status).toBe(409);
+    expect((await second.json()).code).toBe('AMOUNT_MISMATCH');
+
+    // Idempotent refusal: never confirmed on the retry either.
+    expect(orders[0].status).toBe('PENDING');
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(tickets).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
 });
 
 describe('4.4 event webhook — Stripe', () => {
@@ -445,6 +504,11 @@ describe('4.4 event webhook — Stripe', () => {
           metadata: { clubSlug: 'mi-fiesta', feeId: 'order-1' },
           client_reference_id: 'order-1',
           payment_status: 'paid',
+          // Amount in MINOR units matching the default order total (3001
+          // ARS) plus the pinned checkout currency: the webhook verifies
+          // both against the order BEFORE confirming.
+          amount_total: 300100,
+          currency: 'ars',
           ...overrides,
         },
       },
@@ -530,6 +594,59 @@ describe('4.4 event webhook — Stripe', () => {
 
     expect(response.status).toBe(404);
     expect(mockVerifyStripeSignature).not.toHaveBeenCalled();
+  });
+
+  it('refuses to confirm a completed session whose amount does not match the order total', async () => {
+    const order = seedOrder(); // total 3001 -> 300100 cents, session claims 150000
+    mockVerifyStripeSignature.mockResolvedValue(completedSessionEvent({ amount_total: 150000 }));
+
+    const response = await stripeWebhook(stripeRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('AMOUNT_MISMATCH');
+    // The order keeps its status: never claimed, never ticketed, never mailed.
+    expect(order.status).toBe('PENDING');
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled(); // confirm never ran
+    expect(mockPrisma.eventOrder.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicket.createMany).not.toHaveBeenCalled();
+    expect(tickets).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('refuses to confirm a session charged in a currency other than the pinned one', async () => {
+    // Amount matches (300100 cents) — ONLY the currency diverges from the
+    // `ars` checkout pinned in createStripeCheckoutSession.
+    const order = seedOrder();
+    mockVerifyStripeSignature.mockResolvedValue(completedSessionEvent({ currency: 'usd' }));
+
+    const response = await stripeWebhook(stripeRequest());
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('AMOUNT_MISMATCH');
+    expect(order.status).toBe('PENDING');
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('keeps answering 409 AMOUNT_MISMATCH when the same mismatched session is re-delivered', async () => {
+    seedOrder();
+    mockVerifyStripeSignature.mockResolvedValue(completedSessionEvent({ amount_total: 150000 }));
+
+    const first = await stripeWebhook(stripeRequest());
+    const second = await stripeWebhook(stripeRequest());
+
+    expect(first.status).toBe(409);
+    expect((await first.json()).code).toBe('AMOUNT_MISMATCH');
+    expect(second.status).toBe(409);
+    expect((await second.json()).code).toBe('AMOUNT_MISMATCH');
+
+    // Idempotent refusal: never confirmed on the retry either.
+    expect(orders[0].status).toBe('PENDING');
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(tickets).toHaveLength(0);
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 });
 

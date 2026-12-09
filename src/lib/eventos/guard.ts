@@ -211,9 +211,9 @@ export async function requireEventGate(): Promise<void> {
  * organizer must belong to the caller. This compares `EventOrganizer.clubId`
  * — the organizer's OWN foreign key — against `session.user.institutionId`.
  * It deliberately performs NO `prisma.club` query, never reads `Club.status`,
- * never touches `active_institution_id`, and never reads `AdminRole`, so
- * task 2.1's "no club query" and design D1's "clubId is never an auth query
- * source" both still hold: authorization resolves inside the events domain.
+ * never touches `active_institution_id`, and never reads `AdminRole`: the
+ * organizer's `clubId` column is read only as an ownership ACL against the
+ * session, so authorization resolves inside the events domain.
  *
  * A session with no institution (platform-level) may manage any organizer.
  */
@@ -258,6 +258,11 @@ export async function requireEventOrganizer(request?: NextRequest): Promise<Even
  *
  * The session payload must match the route's event on every request; a session
  * issued for event A can never address event B.
+ *
+ * FALLBACK BOUND: an assignment with an explicit `validTo` is bounded by that
+ * window (the operator's choice wins). With NO explicit window, the session
+ * dies at the earlier of the PIN expiry (`pinExpiresAt`) and the event's end
+ * (`event.endsAt`) — otherwise only the token's own TTL would bound it.
  */
 export async function requireEventStaff(
   request: NextRequest,
@@ -285,7 +290,16 @@ export async function requireEventStaff(
   // all invalidate an otherwise well-formed session.
   const staff = await prisma.eventStaff.findUnique({
     where: { id: context.staffId },
-    select: { id: true, eventId: true, role: true, active: true, validFrom: true, validTo: true },
+    select: {
+      id: true,
+      eventId: true,
+      role: true,
+      active: true,
+      validFrom: true,
+      validTo: true,
+      pinExpiresAt: true,
+      event: { select: { endsAt: true } },
+    },
   });
 
   if (!staff || staff.eventId !== context.eventId) {
@@ -300,6 +314,9 @@ export async function requireEventStaff(
     throw new EventAuthError(403, 'Forbidden for this role');
   }
   if (staff.validTo && now > staff.validTo.getTime()) {
+    throw new EventAuthError(403, 'Forbidden for this role');
+  }
+  if (!staff.validTo && (now > staff.pinExpiresAt.getTime() || now > staff.event.endsAt.getTime())) {
     throw new EventAuthError(403, 'Forbidden for this role');
   }
   if (staff.role !== context.role) {

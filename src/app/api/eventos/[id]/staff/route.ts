@@ -22,10 +22,19 @@ const STAFF_SELECT = {
   createdAt: true,
 } as const;
 
-function notFound(error: EventAuthError) {
-  return error.status === 401
-    ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-    : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+/**
+ * Maps the guard's error contract (design D8/D9) onto the HTTP response:
+ * 401 -> `UNAUTHORIZED`, 403 -> `FORBIDDEN`, anything else (gate off or an
+ * unknown/foreign event) -> a PLAIN 404 that never echoes `error.message`.
+ */
+function authError(error: EventAuthError) {
+  if (error.status === 401) {
+    return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+  }
+  if (error.status === 403) {
+    return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+  }
+  return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
 }
 
 /**
@@ -57,7 +66,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: staff });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Staff list failed');
   }
 }
@@ -103,7 +112,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: staff });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Staff creation failed');
   }
 }
@@ -181,7 +190,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: staff });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Staff update failed');
   }
 }
@@ -212,7 +221,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: { deleted: true } });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     if (isForeignKeyViolation(error)) {
       return apiError(
         'No se puede eliminar',

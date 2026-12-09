@@ -305,6 +305,48 @@ describe('4.3 public checkout (spec TIC-3 / design D2, D4, D7)', () => {
     });
   });
 
+  it('rolls the reservations back when the order insert fails (finding D)', async () => {
+    saleEvent();
+    mockPrisma.eventTicketType.findMany.mockResolvedValue([ticketTypeRow()]);
+
+    // Stateful pool plus a snapshotting transaction mock: `remaining` is only
+    // observable through this state, so an unchanged value proves the rollback.
+    let pool = 10;
+    mockPrisma.eventTicketType.updateMany.mockImplementation(
+      async (args: {
+        where: { remaining?: { gte?: number } };
+        data: { remaining: { decrement?: number; increment?: number } };
+      }) => {
+        const guard = args.where.remaining?.gte;
+        if (typeof guard === 'number') {
+          if (pool < guard) return { count: 0 };
+          pool -= args.data.remaining.decrement ?? 0;
+          return { count: 1 };
+        }
+        pool += args.data.remaining.increment ?? 0;
+        return { count: 1 };
+      }
+    );
+    mockPrisma.$transaction.mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) => {
+        const snapshot = pool;
+        try {
+          return await fn(mockPrisma);
+        } catch (error) {
+          pool = snapshot; // the database restores every write on rollback
+          throw error;
+        }
+      }
+    );
+    mockPrisma.eventOrder.create.mockRejectedValue(new Error('insert exploded'));
+
+    const response = await checkout(request(BUYER_BODY));
+
+    expect(response.status).toBe(500); // insert failures still surface as 500
+    expect(pool).toBe(10); // the 3 held units came back through the rollback
+    expect(mockCreateMercadoPagoPreference).not.toHaveBeenCalled(); // gateway stays outside
+  });
+
   it('answers 404 for a ticket type that belongs to another event', async () => {
     saleEvent();
     mockPrisma.eventTicketType.findMany.mockResolvedValue([]); // no match for e1
@@ -381,6 +423,7 @@ describe('4.3 public checkout (spec TIC-3 / design D2, D4, D7)', () => {
       eventId: 'e1',
       total: new Prisma.Decimal('4501.50'),
       buyerName: 'Ana Pérez',
+      items: [{ ticketTypeId: 'tt-1', qty: 3 }],
     });
 
     const response = await checkout(
@@ -407,6 +450,7 @@ describe('4.3 public checkout (spec TIC-3 / design D2, D4, D7)', () => {
       eventId: 'e1',
       total: new Prisma.Decimal('4501.50'),
       buyerName: 'Ana Pérez',
+      items: [{ ticketTypeId: 'tt-1', qty: 3 }],
     });
 
     const response = await checkout(
@@ -448,5 +492,87 @@ describe('4.3 public checkout (spec TIC-3 / design D2, D4, D7)', () => {
     expect(source).not.toMatch(/@\/app\/api\/checkout/);
     expect(source).not.toMatch(/@\/app\/api\/webhooks\/(stripe|mercadopago|platform)/);
     expect(source).not.toMatch(/prisma\.(payment|fee|commission|monthlyClosing)/);
+  });
+});
+
+describe('4.3 idempotency-key retry with a DIFFERENT payload (finding E)', () => {
+  beforeEach(() => {
+    saleEvent();
+    mockPrisma.eventTicketType.findMany.mockResolvedValue([ticketTypeRow()]);
+  });
+
+  /** The order on file for key `checkout-key-123`. */
+  function existingOrder(overrides: Record<string, unknown> = {}): void {
+    mockPrisma.eventOrder.findUnique.mockResolvedValue({
+      id: 'order-1',
+      status: 'PENDING',
+      eventId: 'e1',
+      total: new Prisma.Decimal('4501.50'),
+      buyerName: 'Ana Pérez',
+      items: [{ ticketTypeId: 'tt-1', qty: 3 }],
+      ...overrides,
+    });
+  }
+
+  function replay() {
+    return checkout(request({ ...BUYER_BODY, idempotencyKey: 'checkout-key-123' }));
+  }
+
+  it('returns the original order when the key AND the payload match', async () => {
+    existingOrder();
+
+    const response = await replay();
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data.duplicate).toBe(true);
+    expect(body.data.orderId).toBe('order-1');
+    // The lookup must fetch the items to be able to compare them.
+    expect(mockPrisma.eventOrder.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ items: expect.anything() }),
+      })
+    );
+    expect(mockPrisma.eventTicketType.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.eventOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the same key carries a DIFFERENT quantity', async () => {
+    existingOrder({ items: [{ ticketTypeId: 'tt-1', qty: 2 }] }); // stored: 2, request: 3
+
+    const response = await replay();
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+    expect(mockPrisma.eventOrder.create).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicketType.updateMany).not.toHaveBeenCalled(); // nothing changed
+    expect(mockCreateMercadoPagoPreference).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the same key carries a DIFFERENT ticket type', async () => {
+    existingOrder({ items: [{ ticketTypeId: 'tt-9', qty: 3 }] });
+
+    const response = await replay();
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+    expect(mockPrisma.eventOrder.create).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicketType.updateMany).not.toHaveBeenCalled();
+    expect(mockCreateMercadoPagoPreference).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the same key is replayed against a DIFFERENT event', async () => {
+    existingOrder({ eventId: 'e-other' });
+
+    const response = await replay();
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+    expect(mockPrisma.eventOrder.create).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicketType.updateMany).not.toHaveBeenCalled();
+    expect(mockCreateMercadoPagoPreference).not.toHaveBeenCalled();
   });
 });

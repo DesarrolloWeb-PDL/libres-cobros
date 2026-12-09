@@ -192,13 +192,24 @@ describe('4.1 the guarded column has a single write path', () => {
 
   it('writes `remaining` only from src/lib/eventos/stock.ts', () => {
     // Key-shaped use of the column: `remaining: <value>`. `remaining: true`
-    // is a READ (Prisma select) and `guardColumn: 'remaining'` only names the
-    // column for the helper — neither is a write. The lookahead sits before
-    // `\s*` on purpose: after it, JS backtracking would otherwise let the
-    // whitespace be "given back" and defeat the exclusion.
+    // is a READ (Prisma select), `guardColumn: 'remaining'` only names the
+    // column for the helper, and a lone `remaining: <type>;` line is a
+    // TypeScript declaration (an interface/type member) — none is a write:
+    // an object-literal value always ends in `,` or `}`, never in `;`.
+    // The lookahead sits before `\s*` on purpose: after it, JS backtracking
+    // would otherwise let the whitespace be "given back" and defeat the
+    // exclusion. The match index locates its line so the type-declaration
+    // exclusion can be applied without weakening the pattern itself.
+    const TYPE_DECLARATION_LINE = /^\s*remaining\s*:\s*[^,{}]+;\s*$/;
     const writers = scopeFiles().filter((file) => {
       const content = readFileSync(path.join(process.cwd(), file), 'utf8');
-      return /(^|[^\w])remaining\s*:(?!\s*true\b)/m.test(content);
+      const lines = content.split('\n');
+      return [...content.matchAll(/(^|[^\w])remaining\s*:(?!\s*true\b)/gm)].some(
+        (match) => {
+          const line = lines[content.slice(0, match.index).split('\n').length - 1];
+          return !TYPE_DECLARATION_LINE.test(line);
+        },
+      );
     });
 
     expect(writers).toEqual(['src/lib/eventos/stock.ts']);

@@ -196,6 +196,7 @@ describe('requireEventOrganizer', () => {
 });
 
 describe('requireEventStaff', () => {
+  const HOUR = 60 * 60 * 1000;
   const activeRow = {
     id: 'staff-1',
     eventId: 'event-a',
@@ -203,6 +204,8 @@ describe('requireEventStaff', () => {
     active: true,
     validFrom: null,
     validTo: null,
+    pinExpiresAt: new Date(Date.now() + 8 * HOUR),
+    event: { endsAt: new Date(Date.now() + 6 * HOUR) },
   };
 
   beforeEach(() => {
@@ -289,6 +292,52 @@ describe('requireEventStaff', () => {
     const token = createEventStaffSession(STAFF);
 
     await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 401);
+  });
+
+  it('rejects an assignment with no validTo once the PIN has expired', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({
+      ...activeRow,
+      pinExpiresAt: new Date(Date.now() - 60_000),
+    });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 403);
+  });
+
+  it('rejects an assignment with no validTo once the event has ended', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({
+      ...activeRow,
+      event: { endsAt: new Date(Date.now() - 60_000) },
+    });
+    const token = createEventStaffSession(STAFF);
+
+    await expectAuthError(requireEventStaff(requestWithCookie(token), 'event-a'), 403);
+  });
+
+  it('keeps an assignment with no validTo alive while PIN and event are both in the future', async () => {
+    gateOn();
+    const token = createEventStaffSession(STAFF);
+
+    await expect(
+      requireEventStaff(requestWithCookie(token), 'event-a', 'PUERTA')
+    ).resolves.toEqual(STAFF);
+  });
+
+  it('lets an explicit validTo window win over an expired PIN', async () => {
+    gateOn();
+    mockPrisma.eventStaff.findUnique.mockResolvedValue({
+      ...activeRow,
+      validTo: new Date(Date.now() + 60_000),
+      pinExpiresAt: new Date(Date.now() - 60_000),
+      event: { endsAt: new Date(Date.now() - 60_000) },
+    });
+    const token = createEventStaffSession(STAFF);
+
+    await expect(
+      requireEventStaff(requestWithCookie(token), 'event-a', 'PUERTA')
+    ).resolves.toEqual(STAFF);
   });
 });
 

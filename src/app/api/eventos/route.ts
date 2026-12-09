@@ -42,9 +42,15 @@ export async function GET(request: NextRequest) {
     return apiSuccess({ data: events });
   } catch (error) {
     if (error instanceof EventAuthError) {
-      return error.status === 401
-        ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-        : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+      if (error.status === 401) {
+        return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+      }
+      if (error.status === 403) {
+        return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+      }
+      // 404 — gate off or unknown/foreign organizer: PLAIN body, never
+      // `error.message` and never a gate-specific code (design D9).
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     return apiDbError(error, 'Event list failed');
   }
@@ -77,9 +83,15 @@ export async function POST(request: NextRequest) {
     return apiSuccess({ data: event });
   } catch (error) {
     if (error instanceof EventAuthError) {
-      return error.status === 401
-        ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-        : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+      if (error.status === 401) {
+        return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+      }
+      if (error.status === 403) {
+        return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+      }
+      // 404 — gate off or unknown/foreign organizer: PLAIN body, never
+      // `error.message` and never a gate-specific code (design D9).
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     return apiDbError(error, 'Event creation failed');
   }

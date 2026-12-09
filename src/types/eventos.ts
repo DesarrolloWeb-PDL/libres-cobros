@@ -96,8 +96,13 @@ export const ContractUpsertSchema = z
 
 export type ContractUpsertInput = z.infer<typeof ContractUpsertSchema>;
 
+/**
+ * CLOSED -> SETTLED belongs exclusively to the Phase 7 settlement endpoint
+ * (spec `event-settlement` SET-1), never the generic transition route: until
+ * that endpoint exists, `SETTLED` must not be reachable through this schema.
+ */
 export const TransitionSchema = z.object({
-  status: z.enum(['PUBLISHED', 'ON_SALE', 'CLOSED', 'SETTLED']),
+  status: z.enum(['PUBLISHED', 'ON_SALE', 'CLOSED']),
 });
 
 export type TransitionInput = z.infer<typeof TransitionSchema>;

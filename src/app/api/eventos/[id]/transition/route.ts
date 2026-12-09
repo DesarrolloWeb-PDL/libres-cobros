@@ -30,9 +30,15 @@ export async function POST(request: NextRequest, { params }: Params) {
     return apiSuccess({ data: result });
   } catch (error) {
     if (error instanceof EventAuthError) {
-      return error.status === 401
-        ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-        : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+      if (error.status === 401) {
+        return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+      }
+      if (error.status === 403) {
+        return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+      }
+      // 404 — gate off or unknown/foreign event: PLAIN body, never
+      // `error.message` and never a gate-specific code (design D9).
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     if (error instanceof LifecycleError) {
       return error.code === 'EVENT_NOT_FOUND'

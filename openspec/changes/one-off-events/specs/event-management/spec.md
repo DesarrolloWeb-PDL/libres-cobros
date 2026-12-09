@@ -8,7 +8,7 @@ Organizer-rooted catalog of one-off events: the `EventOrganizer` tenant root (op
 
 ### Requirement: Organizer root with optional club link
 
-Every event SHALL belong to exactly one `EventOrganizer` through a mandatory `Event.organizerId`. An organizer MAY carry an optional `clubId` link to an existing `Club`; that link SHALL be additive and passive — it MUST NOT be used as a query source for event authentication or authorization.
+Every event SHALL belong to exactly one `EventOrganizer` through a mandatory `Event.organizerId`. An organizer MAY carry an optional `clubId` link to an existing `Club`; that link SHALL be additive. Event routes MUST NOT query the `Club` table, read `Club.status`, or derive institution-login semantics (`active_institution_id`, `AdminRole`) from that link. The `clubId` value stored on the `EventOrganizer` row itself MAY be compared against the caller's `institutionId` solely to scope which organizers that session may manage, and SHALL NOT grant any other institution semantics.
 
 #### Scenario: Standalone organizer creates an event
 

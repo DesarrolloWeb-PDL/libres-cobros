@@ -13,7 +13,7 @@ Two commercial regimes coexist in this codebase and must never mix:
 | Recurring SaaS/fees | `SaasInvoice` (institution → platform), `Fee` (`@@unique([memberId, month, year])`), `Payment`, `Commission`, `MonthlyClosing` | monthly | morosidad, KPIs, ARCA emission |
 | One-off events | new `Event*` models under `EventOrganizer` | single instance, own dates/closing | `EventSettlement` only |
 
-**The boundary that must hold:** event money and event totals never enter `MonthlyClosing`, `Commission`, `reports/morosidad`, or `kpis.ts`, and event models carry **zero foreign keys** to `Member`, `Plan`, `Fee`, or `Payment` (proposal decision 1; `event-management` requirement *Isolation from the recurring-money domain*; `event-settlement` requirement *Event totals excluded from recurring-money reporting*). The only relation to the recurring side is one additive, passive optional `clubId → Club` on `EventOrganizer`, which is never used as a query source for event authentication or authorization (`event-management` requirement *Organizer root with optional club link*).
+**The boundary that must hold:** event money and event totals never enter `MonthlyClosing`, `Commission`, `reports/morosidad`, or `kpis.ts`, and event models carry **zero foreign keys** to `Member`, `Plan`, `Fee`, or `Payment` (proposal decision 1; `event-management` requirement *Isolation from the recurring-money domain*; `event-settlement` requirement *Event totals excluded from recurring-money reporting*). The only relation to the recurring side is one additive optional `clubId → Club` on `EventOrganizer`: event routes never query `Club` or inherit institution-login semantics from that link — the organizer's own `clubId` value is read only as ownership scope (`event-management` requirement *Organizer root with optional club link*).
 
 Other hard constraints carried from the specs:
 
@@ -26,7 +26,7 @@ Other hard constraints carried from the specs:
 
 ### D1 — Tenant root: new `EventOrganizer`, not `Club`
 
-**Decision:** Introduce `EventOrganizer` as the tenant root. `Event.organizerId` is mandatory (exactly one FK, no XOR check). An organizer MAY carry an optional `clubId → Club`, additive and passive. `Club` gains only one optional reverse relation; no column, index, or constraint on `Club` is altered.
+**Decision:** Introduce `EventOrganizer` as the tenant root. `Event.organizerId` is mandatory (exactly one FK, no XOR check). An organizer MAY carry an optional `clubId → Club`, additive — event routes never query `Club`, and the organizer's own `clubId` value is read only as ownership scope. `Club` gains only one optional reverse relation; no column, index, or constraint on `Club` is altered.
 
 **Alternatives considered:**
 1. Reuse `Club` as the root for events (`Event.clubId` mandatory) — rejected.
@@ -39,7 +39,7 @@ Other hard constraints carried from the specs:
 
 Two nullable roots would push the XOR rule into application code where it can rot; one mandatory FK makes the invariant structural (`event-management`: "Exactly one `EventOrganizer` through a mandatory `Event.organizerId`").
 
-**Consequences:** A standalone organizer needs no `Club`. The `clubId` link exists for reporting/association only and MUST never be read by the event guard (verified in review: no `club` query in `src/lib/eventos/*`). Super-admin tooling for organizers is separate from `/admin/clubes`.
+**Consequences:** A standalone organizer needs no `Club`. The `clubId` link is additive: `src/lib/eventos/*` never queries `Club`, never reads `Club.status`, and never inherits institution-login semantics from it — yet `requireEventOrganizer` DOES read `EventOrganizer.clubId` (the organizer's OWN foreign key, no `Club` join) as the ownership ACL compared against `session.user.institutionId`, so an institution session can manage only its own organizers (verified in review: no `club` query in `src/lib/eventos/*`). Super-admin tooling for organizers is separate from `/admin/clubes`.
 
 ### D2 — Isolation from recurring money: separate `Event*` models, zero FKs, zero feeds
 
@@ -315,7 +315,7 @@ All models are additive; enums are new. `Decimal` marks every money field (D7).
 
 | Entity | Key fields | Constraints / relations |
 |--------|-----------|-------------------------|
-| `EventOrganizer` | `name`, `clubId?` | PK; `clubId → Club` optional, **passive** (never an auth query source). Root for all events. |
+| `EventOrganizer` | `name`, `clubId?` | PK; `clubId → Club` optional, **additive** (never queried against `Club`; the organizer's own value is read only as ownership scope). Root for all events. |
 | `Event` | `organizerId` **mandatory**, `name`, `status` (`DRAFT→PUBLISHED→ON_SALE→CLOSED→SETTLED`), `startsAt`, `endsAt`, sale/redemption window fields | `organizerId → EventOrganizer`; forward-only lifecycle enforced by transition helper; per-instance state (no shared state across events) |
 | `EventContract` | `feeMode` (`FIXED\|PERCENTAGE\|MIXED`), `fixedAmount? Decimal`, `percentage? Decimal` | `eventId @unique` (**load-bearing**: exactly one contract per event); fee applied only at settlement |
 | `EventTicketType` | `kind` (`GENERAL\|ANTICIPADA\|CORTESIA`), `price Decimal`, `cap?`, `perOrderLimit?`, `remaining?` | `remaining` is the conditional-guard column (**load-bearing** write path: `updateMany ... remaining >= qty`); `@@unique([eventId, name])` |

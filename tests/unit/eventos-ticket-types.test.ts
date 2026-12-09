@@ -18,6 +18,7 @@ const { mockPrisma, mockGetServerSession, mockCookies } = vi.hoisted(() => ({
       deleteMany: vi.fn(),
     },
     eventTicket: { count: vi.fn() },
+    eventOrder: { count: vi.fn() },
     $transaction: vi.fn(),
   },
   mockGetServerSession: vi.fn(),
@@ -144,6 +145,8 @@ beforeEach(() => {
       throw error;
     }
   });
+  // Default: no live order references the type (finding A's second check).
+  mockPrisma.eventOrder.count.mockResolvedValue(0);
   row = null;
 
   mockGetServerSession.mockReset();
@@ -355,6 +358,20 @@ describe('4.1 ticket type ABM', () => {
     expect(response.status).toBe(404);
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('answers 403 FORBIDDEN (not 404) when no organizer is selected', async () => {
+    // Guard contract (finding C): a missing organizer is a 403, while an
+    // unknown/foreign EVENT stays a plain 404.
+    const response = await listTypes(
+      request({ query: { organizerId: '' } }),
+      withParams('e1')
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(403);
+    expect(body.code).toBe('FORBIDDEN');
+    expect(mockPrisma.eventTicketType.findMany).not.toHaveBeenCalled();
+  });
 });
 
 describe('4.1 cap changes move the pool through the stock helper', () => {
@@ -514,6 +531,83 @@ describe('4.1 delete is refused while tickets exist', () => {
 
     expect(response.status).toBe(409);
     expect(body.code).toBe('TICKET_TYPE_HAS_TICKETS');
+    expect(mockPrisma.eventTicketType.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 TICKET_TYPE_HAS_ORDERS for a PENDING order that could still issue', async () => {
+    ownsEvent();
+    mockPrisma.eventTicket.count.mockResolvedValue(0);
+    mockPrisma.eventOrder.count.mockResolvedValue(1);
+
+    const response = await deleteType(
+      request({ query: { ticketTypeId: 'tt-1' } }),
+      withParams('e1')
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('TICKET_TYPE_HAS_ORDERS');
+    expect(body.details).toMatch(/órdenes/i);
+    // ONE count, scoped to this event, matching only orders that could still
+    // issue tickets: PENDING/CANCELLED, or PAID with zero issued tickets.
+    expect(mockPrisma.eventOrder.count).toHaveBeenCalledWith({
+      where: {
+        eventId: 'e1',
+        items: { some: { ticketTypeId: 'tt-1' } },
+        OR: [
+          { status: { in: ['PENDING', 'CANCELLED'] } },
+          { status: 'PAID', tickets: { none: {} } },
+        ],
+      },
+    });
+    expect(mockPrisma.eventTicketType.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 TICKET_TYPE_HAS_ORDERS for a CANCELLED order (a late capture can revive it)', async () => {
+    ownsEvent();
+    mockPrisma.eventTicket.count.mockResolvedValue(0);
+    mockPrisma.eventOrder.count.mockResolvedValue(1);
+
+    const response = await deleteType(
+      request({ query: { ticketTypeId: 'tt-1' } }),
+      withParams('e1')
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('TICKET_TYPE_HAS_ORDERS');
+    expect(mockPrisma.eventTicketType.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps the issued-ticket check FIRST: a PAID order with tickets never reaches the order count', async () => {
+    ownsEvent();
+    mockPrisma.eventTicket.count.mockResolvedValue(2);
+
+    const response = await deleteType(
+      request({ query: { ticketTypeId: 'tt-1' } }),
+      withParams('e1')
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('TICKET_TYPE_HAS_TICKETS');
+    expect(mockPrisma.eventOrder.count).not.toHaveBeenCalled();
+    expect(mockPrisma.eventTicketType.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 TICKET_TYPE_HAS_ORDERS for a PAID order with ZERO tickets (manual queue)', async () => {
+    ownsEvent();
+    mockPrisma.eventTicket.count.mockResolvedValue(0);
+    mockPrisma.eventOrder.count.mockResolvedValue(1);
+
+    const response = await deleteType(
+      request({ query: { ticketTypeId: 'tt-1' } }),
+      withParams('e1')
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('TICKET_TYPE_HAS_ORDERS');
     expect(mockPrisma.eventTicketType.deleteMany).not.toHaveBeenCalled();
   });
 

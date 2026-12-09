@@ -102,6 +102,45 @@ export async function POST(request: NextRequest) {
       return apiError('Orden no encontrada', 404, 'Pago sin referencia de orden', 'ORDER_NOT_FOUND');
     }
 
+    // MONEY CHECK BEFORE ANY CONFIRMATION: an approved payment whose amount
+    // does not match the order must never confirm it (no claim, no tickets,
+    // no email) — and must keep answering 409 on every re-delivery.
+    // Scoped by `eventId` too, mirroring `confirmEventOrderPaid`'s
+    // `expectedEventId`: a foreign reference is a 404, never an amount leak.
+    const order = await prisma.eventOrder.findUnique({
+      where: { id: orderId, eventId: event.id },
+      select: { total: true },
+    });
+    if (!order) {
+      // Same 404 `confirmEventOrderPaid` would answer for an unknown or
+      // foreign reference — answered here because without a row there is no
+      // total to verify (confirmation would change nothing anyway).
+      return apiError('Orden no encontrada', 404, 'Orden de evento desconocida', 'ORDER_NOT_FOUND');
+    }
+
+    // Both sides normalized to integer cents: the order total is a Decimal
+    // in major units (`Number` handles Decimal and plain-number mocks) and
+    // `transaction_amount` is a major-unit float — rounding makes the
+    // comparison exact instead of float equality. A missing amount fails
+    // closed: unverifiable money is never confirmed.
+    // CURRENCY: amount-only on purpose. `getMercadoPagoPayment` does not
+    // expose the payment's `currency_id`, and `src/lib/mercadopago.ts` is
+    // outside this change's edit surfaces. The creation path pins
+    // `currency_id: 'ARS'` (createMercadoPagoPreference), and Mercado Pago
+    // locks each payment to its preference's currency, so a currency
+    // divergence surfaces as an amount mismatch in practice.
+    const expectedCents = Math.round(Number(order.total) * 100);
+    const paidCents =
+      mpPayment.transactionAmount == null ? null : Math.round(mpPayment.transactionAmount * 100);
+    if (paidCents !== expectedCents) {
+      return apiError(
+        'Monto no coincide',
+        409,
+        'El monto pagado no coincide con la orden',
+        'AMOUNT_MISMATCH'
+      );
+    }
+
     const result = await confirmEventOrderPaid(orderId, { expectedEventId: event.id });
 
     if (result.outcome === 'not_found' || result.outcome === 'wrong_event') {

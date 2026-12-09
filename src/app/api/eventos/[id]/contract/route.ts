@@ -8,10 +8,19 @@ export const dynamic = 'force-dynamic';
 
 type Params = { params: Promise<{ id: string }> };
 
-function notFound(error: EventAuthError) {
-  return error.status === 401
-    ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-    : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+/**
+ * Maps the guard's error contract (design D8/D9) onto the HTTP response:
+ * 401 -> `UNAUTHORIZED`, 403 -> `FORBIDDEN`, anything else (gate off or an
+ * unknown/foreign event) -> a PLAIN 404 that never echoes `error.message`.
+ */
+function authError(error: EventAuthError) {
+  if (error.status === 401) {
+    return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+  }
+  if (error.status === 403) {
+    return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+  }
+  return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
 }
 
 const CONTRACT_SELECT = {
@@ -38,7 +47,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: contract });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Contract read failed');
   }
 }
@@ -80,7 +89,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: contract });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Contract save failed');
   }
 }

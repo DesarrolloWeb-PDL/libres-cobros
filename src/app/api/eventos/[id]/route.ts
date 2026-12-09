@@ -26,11 +26,19 @@ const EVENT_SELECT = {
 
 type Params = { params: Promise<{ id: string }> };
 
-function notFound(error: EventAuthError) {
-  // 401 is the only non-404 this route produces; keep the body generic.
-  return error.status === 401
-    ? apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED')
-    : apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+/**
+ * Maps the guard's error contract (design D8/D9) onto the HTTP response:
+ * 401 -> `UNAUTHORIZED`, 403 -> `FORBIDDEN`, anything else (gate off or an
+ * unknown/foreign event) -> a PLAIN 404 that never echoes `error.message`.
+ */
+function authError(error: EventAuthError) {
+  if (error.status === 401) {
+    return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+  }
+  if (error.status === 403) {
+    return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+  }
+  return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
 }
 
 /**
@@ -56,7 +64,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     const { event } = await requireOwnedEvent(request, id, EVENT_SELECT);
     return apiSuccess({ data: event });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Event read failed');
   }
 }
@@ -93,7 +101,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: updated });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Event update failed');
   }
 }
@@ -138,7 +146,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     return apiSuccess({ data: { deleted: true } });
   } catch (error) {
-    if (error instanceof EventAuthError) return notFound(error);
+    if (error instanceof EventAuthError) return authError(error);
     if (isForeignKeyViolation(error)) {
       return apiError(
         'No se puede eliminar',

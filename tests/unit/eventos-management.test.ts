@@ -360,6 +360,24 @@ describe('2.3 lifecycle route integration', () => {
     expect(response.status).toBe(409);
     expect(mockPrisma.event.updateMany).not.toHaveBeenCalled();
   });
+
+  it('refuses SETTLED on the generic transition route (settlement belongs to Phase 7)', async () => {
+    session(null);
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: null });
+    mockPrisma.event.findUnique.mockResolvedValue({ id: 'e1', organizerId: 'org-1', status: 'CLOSED' });
+
+    const response = await transition(request({ body: { status: 'SETTLED' } }), withParams('e1'));
+    const body = await response.json();
+
+    // `TransitionSchema` no longer accepts SETTLED: the CLOSED -> SETTLED move
+    // is exclusive to the Phase 7 settlement endpoint (spec SET-1).
+    expect(response.status).toBe(400);
+    expect(body.code).toBe('VALIDATION_ERROR');
+    expect(mockPrisma.event.updateMany).not.toHaveBeenCalled();
+    // ...and no settlement row is ever written by this route.
+    expect(mockPrisma.eventSettlement.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
+  });
 });
 
 describe('2.5 per-instance isolation', () => {
@@ -393,25 +411,48 @@ describe('2.5 per-instance isolation', () => {
     expect(call.where).toHaveProperty('id', 'e1');
     expect(Object.keys(call.where)).toEqual(['id']);
   });
+});
 
-  it('settling event A issues a write keyed only to A', async () => {
+describe('guard 403 mapping (design D8 contract, finding C)', () => {
+  it('answers 403 FORBIDDEN when no organizer is selected', async () => {
+    session(null);
+
+    const response = await listEvents(request({ query: { organizerId: '' } }));
+    const body = await response.json();
+
+    expect(response.status).toBe(403);
+    expect(body.code).toBe('FORBIDDEN');
+    expect(mockPrisma.event.findMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 FORBIDDEN for a foreign organizer selection', async () => {
+    session('club-1');
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: 'club-2' });
+
+    const response = await listEvents(request());
+    const body = await response.json();
+
+    expect(response.status).toBe(403);
+    expect(body.code).toBe('FORBIDDEN');
+    expect(mockPrisma.event.findMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 FORBIDDEN on an event route while an unknown event stays 404', async () => {
+    session(null);
+
+    const missingOrganizer = await readEvent(request({ query: { organizerId: '' } }), withParams('e1'));
+    expect(missingOrganizer.status).toBe(403);
+    expect((await missingOrganizer.json()).code).toBe('FORBIDDEN');
+    expect(mockPrisma.event.findUnique).not.toHaveBeenCalled();
+
+    // Unknown/foreign EVENT: still a plain 404 (requireOwnedEvent), never a 403.
     session(null);
     mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: null });
-    // Two events share the organizer; only e1 is addressed by this request.
-    mockPrisma.event.findUnique
-      .mockResolvedValueOnce({ id: 'e1', organizerId: 'org-1', status: 'CLOSED' })
-      .mockResolvedValueOnce({ id: 'e1', status: 'CLOSED' });
-    mockPrisma.event.updateMany.mockResolvedValue({ count: 1 });
+    mockPrisma.event.findUnique.mockResolvedValue(null);
 
-    await transition(request({ body: { status: 'SETTLED' } }), withParams('e1'));
-
-    const call = mockPrisma.event.updateMany.mock.calls[0][0];
-    // The settle is a conditional single-row write: a sibling event cannot be
-    // reached, and neither can its totals (settlement lives on EventSettlement,
-    // keyed by its own eventId, and is never written by this route).
-    expect(call.where).toEqual({ id: 'e1', status: 'CLOSED' });
-    expect(mockPrisma.eventSettlement.upsert).not.toHaveBeenCalled();
-    expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
+    const unknownEvent = await readEvent(request(), withParams('ghost'));
+    expect(unknownEvent.status).toBe(404);
+    expect((await unknownEvent.json()).code).toBe('NOT_FOUND');
   });
 });
 
