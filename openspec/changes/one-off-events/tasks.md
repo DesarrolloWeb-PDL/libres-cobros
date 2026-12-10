@@ -1,6 +1,6 @@
 # Tasks: One-Off Events Service (parallel domain)
 
-Source of truth: `proposal.md` (locked decisions, scope, rollback, success criteria), the six specs under `specs/` (`event-management`, `event-ticketing`, `event-sectors`, `event-cantina`, `event-staff-access`, `event-settlement` — 35 requirements, 89 scenarios), and `design.md` (decisions D1–D9, sequence diagrams 1–6, data model, delivery slices S0–S6). This file only sequences the work; it adds, removes, or rewords no requirement.
+Source of truth: `proposal.md` (locked decisions, scope, rollback, success criteria), the six specs under `specs/` (`event-management`, `event-ticketing`, `event-sectors`, `event-cantina`, `event-staff-access`, `event-settlement` — 35 requirements, 90 scenarios), and `design.md` (decisions D1–D9, sequence diagrams 1–6, data model, delivery slices S0–S6). This file only sequences the work; it adds, removes, or rewords no requirement.
 
 Conventions: one line per task — ID, linked requirement IDs / design decision IDs, concrete deliverable, verification. Phases 1–7 mirror design slices S0–S6; phase 8 is cross-cutting verification. Every task is sized to complete in one session. Default verification for each phase: `npx tsc --noEmit`, `npm run lint`, `npm run build`, plus the task's own check.
 

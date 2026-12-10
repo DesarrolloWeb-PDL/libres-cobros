@@ -381,7 +381,8 @@ Ordering rationale: S0's guard and gate are prerequisites for every route (propo
 | `src/lib/eventos/guard.ts`, `qr.ts`, `stock.ts`, `settlement.ts`, `gate.ts` | Create | Event guard (D8), HMAC signing (D6), conditional-update helpers (D4), settlement math, gate reader (D9) |
 | `src/app/api/eventos/**`, `src/app/api/event-staff/**` | Create | Public checkout/webhooks, management endpoints, staff auth + redemption/POS/cash endpoints |
 | `src/app/eventos/**`, `src/app/admin/eventos/**` | Create | Public and management screens |
-| `src/lib/access.ts`, `src/lib/auth.ts`, `src/app/api/checkout/**`, `src/app/api/webhooks/**`, `src/lib/reports.ts`, `src/lib/kpis.ts` | Untouched | Verified by diff in review |
+| `src/lib/access.ts`, `src/lib/auth.ts`, `src/app/api/checkout/**`, existing files under `src/app/api/webhooks/**`, `src/lib/reports.ts`, `src/lib/kpis.ts` | Untouched | Existing recurring files verified unmodified by diff; the ONLY webhooks additions are the new event handlers `src/app/api/webhooks/eventos/{mercadopago,stripe}/route.ts` (added, nothing existing changed) |
+| `src/lib/mercadopago.ts` | Modify (additive) | Optional `items` parameter so the event checkout can pass order lines (task 4.x, W4 of the verify report): +37/−10, the default request body is byte-identical when `items` is omitted and is pinned by `tests/unit/mercadopago-preference.test.ts:48`; the member checkout/webhook handlers themselves stay untouched |
 | `prisma/seed.ts` | Modify | Seed the single platform `events_enabled` row (`clubId = null`) |
 
 ## Testing Strategy
@@ -401,8 +402,8 @@ One additive `prisma migrate dev` on a **clean git tree** (proposal risk: dirty 
 
 - [ ] Exact `SiteConfig` key names beyond `events_enabled` (e.g., per-event payment provider overrides) — only `events_enabled` is fixed by the specs; others follow the existing `saas_*` naming convention but are not yet specified.
 - [ ] ARCA emission for events — explicitly out of scope (proposal; `Comprobante` requires `memberId`); revisit when fiscal requirements are confirmed.
-- [ ] Gateway credentials for standalone organizers with no `clubId` — the proposal lists "existing Stripe and Mercado Pago credentials (already configurable per institution)", but a standalone organizer has no institution; needs a platform-level credential source decision.
-- [ ] Organizer authentication for `/admin/eventos` — the specs define `EventStaff` PIN auth but not how organizer admins authenticate (platform `AdminRole` session vs. organizer-specific credentials).
+- [x] Gateway credentials for standalone organizers with no `clubId` — RESOLVED: **option B** (proposal) — payments are collected in the ORGANIZER's own gateway account; each organizer stores their own credentials in `EventGatewayCredential` (`prisma/schema.prisma:914`, AES-256-GCM encrypted at rest via `src/lib/eventos/gateway-credentials.ts`), so no platform-level credential source is needed. SiteConfig gateway keys belong to the fee domain and are deliberately NOT read by the events checkout.
+- [x] Organizer authentication for `/admin/eventos` — RESOLVED: the existing platform NextAuth session (`getServerSession(authOptions)` in `requireEventAdmin`, `src/lib/eventos/guard.ts:84`) with an ownership ACL in `requireOwnedEvent` (`guard.ts:103+`): no organizer-specific credential system was built; foreign events are reported as 404 (no disclosure).
 - [x] Token provenance for direct cantina POS sales — RESOLVED: a **signed token** (HMAC over the POS order id reusing the `src/lib/eventos/qr.ts` infrastructure, payload discriminated from ticket tokens) identifies the order for the `DELIVERY` flow; no `redemptionToken` column is added (data-model row amended accordingly).
 - [ ] TTL values and release mechanism for sector holds and abandoned PENDING ticket-type holds (lazy sweep vs. cron) — specs mandate release, not the duration or scheduler.
 
