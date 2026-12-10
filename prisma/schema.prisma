@@ -505,7 +505,7 @@ model SaasComprobante {
 
 // ===========================================================================
 // ONE-OFF EVENTS DOMAIN
-// Parallel to Socios/Cuotas — see openspec/changes/one-off-events.
+// Parallel to Socios/Cuotas — see openspec/changes/archive/2026-12-10-one-off-events.
 // Additive only: NO foreign key to Member, Plan, Fee or Payment (design D2).
 // Every money field is Decimal (design D7).
 // ===========================================================================
