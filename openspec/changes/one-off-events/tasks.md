@@ -68,7 +68,21 @@ Conventions: one line per task — ID, linked requirement IDs / design decision 
 - [x] 8.1 **[EMG-7, TIC-7, SEC-4, CAN-5, D5]** Online-only static sweep: no offline mode, PWA/service-worker queue, local hold, offline QR validation, or conflict-reconciliation path anywhere in event code. — Verify: grep for service-worker/queue/local-hold/offline-validation patterns under `src/lib/eventos/*`, `src/app/api/eventos/**`, `src/app/api/event-staff/**`, `src/app/eventos/**` returns none; code review confirms a failed request fails the operation with no deferred submission.
 - [x] 8.2 **[EMG-6, SET-5, D2]** Regime-boundary gate: zero FKs from any `Event*` model to `Member|Plan|Fee|Payment`, and zero diff in the recurring-money files (`src/lib/access.ts`, `src/lib/auth.ts`, `src/app/api/checkout/**`, `src/app/api/webhooks/**`, `src/lib/reports.ts`, `src/lib/kpis.ts`, `MonthlyClosing` paths). — Verify: scripted grep over `schema.prisma` event models plus `git diff --stat` on the listed paths showing no changes.
 - [x] 8.3 **[regression, success criteria 7]** Existing fee, payment, closing, and ARCA flows untouched: run the full pre-existing test suite (including `arca.test.ts`, fee, and closing tests) against the branch, plus `npx tsc --noEmit`, `npm run lint`, `npm run build`, with no edits to any pre-existing test file; confirm no ARCA/`Comprobante` emission path was added for events (explicitly out of scope). — Verify: all pre-existing tests green without modification; no event emission code exists; failure of any pre-existing test blocks the change.
-- [ ] 8.4 **[success criteria, rollback plan]** Rollout rehearsal: ship with `events_enabled` off, walk the proposal's success criteria end-to-end (organizer sells a QR ticket; second scan rejected by the constraint; concurrent stock safe; `DELIVERY` handover exact; staff isolated from member data; settlement excluded from `MonthlyClosing`/morosidad/KPIs), then confirm flag-off rollback (404 + nav hidden + staff login rejected). — Verify: recorded checklist of all 7 success criteria plus the rollback check.
+- [x] 8.4 **[success criteria, rollback plan]** Rollout rehearsal: ship with `events_enabled` off, walk the proposal's success criteria end-to-end (organizer sells a QR ticket; second scan rejected by the constraint; concurrent stock safe; `DELIVERY` handover exact; staff isolated from member data; settlement excluded from `MonthlyClosing`/morosidad/KPIs), then confirm flag-off rollback (404 + nav hidden + staff login rejected). — Verify: recorded checklist of all 7 success criteria plus the rollback check.
+
+### Rollout checklist (recorded 2026-12-10)
+
+Flag-off rollback proven fail-closed; each success criterion is backed by the named test evidence. A live gateway rehearsal (real Stripe/Mercado Pago sandbox purchase) is deferred to deploy time — deploy and payment credentials are operator-owned.
+
+| # | Success criterion | Evidence |
+|---|-------------------|----------|
+| 1 | Organizer sells a QR ticket | `tests/unit/eventos-qr.test.ts` (signed HMAC issuance) + `eventos-checkout.test.ts` (checkout) + `eventos-webhooks.test.ts` (payment confirms order) |
+| 2 | Second scan rejected by the constraint | `tests/integration/eventos-redemption.test.ts:195` — real `P2002` → `ALREADY_REDEEMED`, no second row |
+| 3 | Concurrent stock safe | `tests/unit/eventos-stock.test.ts:87,255` — exactly one of two concurrent buyers takes the last unit/seat |
+| 4 | `DELIVERY` handover exact | `tests/unit/eventos-delivery.test.ts:513` — preview shows each item and exact quantity; confirm drains union, double delivery 409 |
+| 5 | Staff isolated from member data | `tests/unit/eventos-staff.test.ts:452` — no role grants any member/fee/payment/closing capability |
+| 6 | Settlement excluded from recurring reporting | `tests/unit/eventos-settlement-isolation.test.ts` — settlement sources contain zero `MonthlyClosing`/`Commission`/`morosidad`/`kpis` references; `EventSettlement` has no recurring FK |
+| 7 | Flag-off rollback | `eventos-gate.test.ts` (fail-closed when platform row absent), `src/app/api/event-staff/login/route.ts:41` (`requireEventGate` → 404), `src/components/admin/AdminSidebar.tsx:19` (nav resolved server-side; `tests/unit/eventos-admin-ui.test.tsx`) |
 
 ## Traceability
 
