@@ -190,3 +190,97 @@ describe('checkout result banner mapping (task 4.9)', () => {
     });
   });
 });
+
+describe('buy section loader (task 4.10 / spec TIC-3)', () => {
+  it('offers NO purchasable data for every status except ON_SALE', async () => {
+    for (const status of ['PUBLISHED', 'CLOSED', 'SETTLED'] as const) {
+      mockPrisma.event.findUnique.mockResolvedValue(eventRow({ status }));
+      mockPrisma.eventTicketType.findMany.mockResolvedValue(ticketRows());
+
+      const result = await loadPublicEventPage('fiesta-anual', undefined);
+      if (result.notFound) throw new Error('expected the event to render');
+
+      expect(result.buy).toEqual({ purchasable: false });
+    }
+  });
+
+  it('exposes ON_SALE ticket types with exact prices and quantity bounds', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(eventRow());
+    mockPrisma.eventTicketType.findMany.mockResolvedValue(ticketRows());
+
+    const result = await loadPublicEventPage('fiesta-anual', undefined);
+    if (result.notFound) throw new Error('expected the event to render');
+    expect(result.buy.purchasable).toBe(true);
+    if (!result.buy.purchasable) throw new Error('unreachable');
+
+    const [general, vip] = result.buy.ticketTypes;
+
+    // Exact Decimal serialization for the client (no float leaves the server).
+    expect(general.priceLabel).toBe('1500.50');
+    expect(general.availabilityLabel).toBe('Quedan 42 disponibles');
+    // Bound = min(perOrderLimit 4, remaining 42).
+    expect(general.maxQuantity).toBe(4);
+    expect(general.soldOut).toBe(false);
+
+    // Uncapped type: `remaining` is the INT4 stand-in, so it is IGNORED and
+    // the only bound is the (absent) per-order limit.
+    expect(vip.priceLabel).toBe('8000.00');
+    expect(vip.availabilityLabel).toBe('Disponible');
+    expect(vip.maxQuantity).toBeNull();
+    expect(vip.soldOut).toBe(false);
+
+    // The buy rows are serialization-safe: no Decimal crosses to the client.
+    expect(general).not.toHaveProperty('price');
+  });
+
+  it('marks a sold-out type unavailable with zero selectable quantity', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(eventRow());
+    mockPrisma.eventTicketType.findMany.mockResolvedValue([
+      { id: 'tt-9', name: 'Última', price: new Prisma.Decimal('1500.50'), cap: 10, remaining: 0, perOrderLimit: 4 },
+    ]);
+
+    const result = await loadPublicEventPage('fiesta-anual', undefined);
+    if (result.notFound || !result.buy.purchasable) throw new Error('expected the buy section');
+
+    expect(result.buy.ticketTypes[0]).toEqual({
+      id: 'tt-9',
+      name: 'Última',
+      priceLabel: '1500.50',
+      availabilityLabel: 'Agotado',
+      maxQuantity: 0,
+      soldOut: true,
+    });
+  });
+
+  it('bounds by remaining stock when stock sits below the per-order limit', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(eventRow());
+    mockPrisma.eventTicketType.findMany.mockResolvedValue([
+      { id: 'tt-8', name: 'General', price: new Prisma.Decimal('1500.50'), cap: 100, remaining: 2, perOrderLimit: 4 },
+    ]);
+
+    const result = await loadPublicEventPage('fiesta-anual', undefined);
+    if (result.notFound || !result.buy.purchasable) throw new Error('expected the buy section');
+
+    expect(result.buy.ticketTypes[0].maxQuantity).toBe(2);
+    expect(result.buy.ticketTypes[0].soldOut).toBe(false);
+    expect(result.buy.ticketTypes[0].availabilityLabel).toBe('Quedan 2 disponibles');
+  });
+
+  it('stays purchasable-but-empty for an ON_SALE event with no ticket types', async () => {
+    mockPrisma.event.findUnique.mockResolvedValue(eventRow());
+    mockPrisma.eventTicketType.findMany.mockResolvedValue([]);
+
+    const result = await loadPublicEventPage('fiesta-anual', undefined);
+    if (result.notFound) throw new Error('expected the event to render');
+
+    expect(result.buy).toEqual({ purchasable: true, ticketTypes: [] });
+  });
+
+  it('keeps gate-off as the single notFound shape — buy data never leaks', async () => {
+    gateMock.isEventsEnabled.mockResolvedValue(false);
+
+    const result = await loadPublicEventPage('fiesta-anual', undefined);
+
+    expect(result).toEqual({ notFound: true });
+  });
+});

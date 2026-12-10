@@ -38,7 +38,7 @@ Conventions: one line per task — ID, linked requirement IDs / design decision 
 - [x] 4.7 **[TIC-6]** Redemption validates event state and the sale/redemption window before inserting; rejection writes no redemption row. — Verify: tests — scan before the window opens rejected with no row; scan after the event is no longer redeemable rejected.
 - [x] 4.8 **[TIC-1, design diagram 1]** Lazy TTL sweep releasing the `remaining` cap hold of abandoned `PENDING` orders (TTL value from configuration; open question in design). — Verify: test — expired pending hold returns `remaining` to the pool; a live hold is untouched.
 - [x] 4.9 **[TIC-3, design route table]** Public event page `src/app/eventos/[slug]` rendering event detail, its ticket types, and the `?checkout=success|cancel|failure|pending` result states carried by the gateway redirects; plain 404 under gate-off (D9). — Verify: tests — gate-off renders 404; unknown or `DRAFT` slug renders 404; a published event renders with its checkout result banner.
-- [ ] 4.10 **[TIC-3]** Public buy flow UI (quantity selection + buyer form posting to `/api/eventos/public/checkout`). Gap recorded during the Phase 1–4 review: the checkout API exists but no screen reaches it, so this task must land before a real buyer can purchase.
+- [x] 4.10 **[TIC-3]** Public buy flow UI (quantity selection + buyer form posting to `/api/eventos/public/checkout`). Gap recorded during the Phase 1–4 review: the checkout API exists but no screen reaches it, so this task must land before a real buyer can purchase.
 
 ## Phase 5: Event sectors (design slice S4)
 

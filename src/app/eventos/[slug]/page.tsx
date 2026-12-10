@@ -19,20 +19,24 @@ import {
   EVENT_STATUS_VARIANTS,
 } from '@/components/admin/eventos/constants';
 import {
+  availabilityLine,
   loadPublicEventPage,
   type CheckoutResult,
   type PublicEventStatus,
-  type PublicTicketType,
 } from '@/lib/eventos/public-page';
+import { BuyFlow } from './buy-flow';
 
 /**
- * Public event page (task 4.9 / design route table `/eventos/*`).
+ * Public event page (task 4.9 / design route table `/eventos/*`, buy flow
+ * task 4.10).
  *
- * Read-only: the event, its dates and its ticket types. The BUY flow is a
- * separately scheduled task (tasks.md 4.10), so this page renders no purchase
- * form. The gate (design D9) is re-read per request — hence `force-dynamic` —
- * and a gate-off request is a PLAIN 404, exactly like an unknown or `DRAFT`
- * slug (`loadPublicEventPage` collapses all three into one result).
+ * Read-only header, dates and checkout-result banner; the ticket section
+ * renders the BUY flow (`BuyFlow`, quantity selection + buyer form posting
+ * to `/api/eventos/public/checkout`) for an `ON_SALE` event with purchasable
+ * ticket types, and falls back to the read-only listing otherwise. The gate
+ * (design D9) is re-read per request — hence `force-dynamic` — and a
+ * gate-off request is a PLAIN 404, exactly like an unknown or `DRAFT` slug
+ * (`loadPublicEventPage` collapses all three into one result).
  */
 
 export const dynamic = 'force-dynamic';
@@ -82,16 +86,6 @@ function formatArs(price: Prisma.Decimal): string {
   return currencyFormatter.format(price.toNumber());
 }
 
-/**
- * Availability copy. `cap === null` means UNCAPPED: `remaining` then holds
- * the INT4 stand-in and must be ignored (spec TIC-1 / `stock.ts` header).
- */
-function availabilityLine(type: PublicTicketType): string {
-  if (type.cap === null) return 'Disponible';
-  if (type.remaining <= 0) return 'Agotado';
-  return `Quedan ${type.remaining} disponibles`;
-}
-
 export async function generateMetadata({ params }: PublicEventPageProps): Promise<Metadata> {
   const { slug } = await params;
   const result = await loadPublicEventPage(slug, undefined);
@@ -117,7 +111,7 @@ export default async function PublicEventPage({ params, searchParams }: PublicEv
     notFound();
   }
 
-  const { event, ticketTypes, banner } = result;
+  const { event, ticketTypes, banner, buy } = result;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -198,34 +192,39 @@ export default async function PublicEventPage({ params, searchParams }: PublicEv
           </ul>
         </section>
 
-        {/* Ticket types — READ-ONLY listing (the buy flow belongs to 4.10) */}
-        <section className="rounded-xl border bg-card p-6">
-          <h2 className="mb-4 font-heading text-lg font-bold">Tipos de entrada</h2>
-          {ticketTypes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Todavía no hay tipos de entrada publicados.
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {ticketTypes.map((type) => (
-                <li
-                  key={type.id}
-                  className="flex flex-wrap items-baseline justify-between gap-2 py-3 first:pt-0 last:pb-0"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium">{type.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {availabilityLine(type)}
-                      {type.perOrderLimit !== null &&
-                        ` · Máximo ${type.perOrderLimit} por compra`}
-                    </p>
-                  </div>
-                  <p className="font-heading text-lg font-bold">{formatArs(type.price)}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {/* Ticket types — BUY flow for an ON_SALE event with purchasable
+            types (task 4.10); read-only listing otherwise. */}
+        {buy.purchasable && buy.ticketTypes.length > 0 ? (
+          <BuyFlow eventSlug={event.slug} ticketTypes={buy.ticketTypes} />
+        ) : (
+          <section className="rounded-xl border bg-card p-6">
+            <h2 className="mb-4 font-heading text-lg font-bold">Tipos de entrada</h2>
+            {ticketTypes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Todavía no hay tipos de entrada publicados.
+              </p>
+            ) : (
+              <ul className="divide-y">
+                {ticketTypes.map((type) => (
+                  <li
+                    key={type.id}
+                    className="flex flex-wrap items-baseline justify-between gap-2 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium">{type.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {availabilityLine(type)}
+                        {type.perOrderLimit !== null &&
+                          ` · Máximo ${type.perOrderLimit} por compra`}
+                      </p>
+                    </div>
+                    <p className="font-heading text-lg font-bold">{formatArs(type.price)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </main>
 
       <footer className="mt-auto px-6 pb-8 text-center text-xs text-muted-foreground">

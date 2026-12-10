@@ -58,12 +58,100 @@ export interface PublicTicketType {
   perOrderLimit: number | null;
 }
 
+/**
+ * Availability copy. `cap === null` means UNCAPPED: `remaining` then holds
+ * the INT4 stand-in and must be ignored (spec TIC-1 / `stock.ts` header).
+ */
+export function availabilityLine(type: Pick<PublicTicketType, 'cap' | 'remaining'>): string {
+  if (type.cap === null) return 'Disponible';
+  if (type.remaining <= 0) return 'Agotado';
+  return `Quedan ${type.remaining} disponibles`;
+}
+
+/**
+ * Exact price serialization for the buy flow (task 4.10 / design D7).
+ *
+ * `toFixed(2)` keeps the DECIMAL string on the wire to the client component:
+ * no float ever leaves the server for money (spec *Money uses Decimal*), and
+ * the checkout request body itself carries quantities only — this label is
+ * display formatting, it never affects what is sent to the API.
+ */
+export function formatTicketPrice(price: Prisma.Decimal): string {
+  return price.toFixed(2);
+}
+
+/** One buy-flow row: fully serializable, no `Decimal` crosses to the client. */
+export interface BuyTicketType {
+  id: string;
+  name: string;
+  /** Exact `toFixed(2)` price string; the client formats it for display only. */
+  priceLabel: string;
+  availabilityLabel: string;
+  /**
+   * Upper bound combining the per-order limit and the remaining stock —
+   * client-side UX only; the checkout API stays the authority (task 4.10).
+   * `null` means no bound applies (uncapped type without per-order limit).
+   */
+  maxQuantity: number | null;
+  soldOut: boolean;
+}
+
+/**
+ * Purchasable data for the buy section. Anything but `ON_SALE` yields
+ * `{ purchasable: false }` — no quantities, no bounds, no buy controls.
+ */
+export type BuySection =
+  | { purchasable: false }
+  | { purchasable: true; ticketTypes: BuyTicketType[] };
+
+/**
+ * Derives the buy section from the already-loaded event and ticket types
+ * (task 4.10): ON_SALE only, with per-type exact price serialization,
+ * availability copy and the quantity bound (`min(perOrderLimit, remaining)`,
+ * stock ignored while uncapped). Read-only — it never touches orders or
+ * stock; the server re-validates every bound on checkout.
+ */
+export function resolveBuySection(
+  status: PublicEventStatus,
+  ticketTypes: PublicTicketType[]
+): BuySection {
+  if (status !== 'ON_SALE') return { purchasable: false };
+
+  return {
+    purchasable: true,
+    ticketTypes: ticketTypes.map((type) => {
+      const priceLabel = formatTicketPrice(type.price);
+      const availabilityLabel = availabilityLine(type);
+
+      if (type.cap === null) {
+        // UNCAPPED: `remaining` is the INT4 stand-in (stock.ts) — IGNORE it;
+        // only the per-order limit (when present) can bound the selection.
+        return {
+          id: type.id,
+          name: type.name,
+          priceLabel,
+          availabilityLabel,
+          maxQuantity: type.perOrderLimit,
+          soldOut: false,
+        };
+      }
+
+      const soldOut = type.remaining <= 0;
+      const stockBound = Math.max(type.remaining, 0);
+      const maxQuantity =
+        type.perOrderLimit === null ? stockBound : Math.min(type.perOrderLimit, stockBound);
+      return { id: type.id, name: type.name, priceLabel, availabilityLabel, maxQuantity, soldOut };
+    }),
+  };
+}
+
 export type PublicEventPageResult =
   | { notFound: true }
   | {
       notFound: false;
       event: PublicEventPageEvent;
       ticketTypes: PublicTicketType[];
+      buy: BuySection;
       banner: PublicCheckoutBanner | null;
     };
 
@@ -92,8 +180,9 @@ export function resolveCheckoutBanner(
 
 /**
  * Loads everything the public event page renders, or a single `notFound`
- * discriminator. Read-only by design: the buy flow is a separate task
- * (tasks.md 4.10), so this function never touches orders, stock or carts.
+ * discriminator. Read-only by design: it derives the buy section (task 4.10)
+ * from event status and ticket types, but never touches orders, stock or
+ * carts — the checkout API re-validates every bound on its own.
  */
 export async function loadPublicEventPage(
   slug: string,
@@ -154,6 +243,7 @@ export async function loadPublicEventPage(
       saleClosesAt: event.saleClosesAt,
     },
     ticketTypes,
+    buy: resolveBuySection(status, ticketTypes),
     banner: resolveCheckoutBanner(checkoutParam),
   };
 }
