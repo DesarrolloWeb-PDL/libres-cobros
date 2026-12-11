@@ -1,5 +1,6 @@
 import { getServerSession } from 'next-auth';
 import { redirect } from 'next/navigation';
+import { cookies } from 'next/headers';
 import { authOptions } from '@/lib/auth';
 import { adminFetch } from '@/lib/admin-fetch';
 import { getPlatformSiteConfigValue } from '@/lib/site-config';
@@ -32,6 +33,14 @@ export default async function AdminDashboardPage() {
   }
 
   const data = await getDashboardData();
+
+  // The onboarding checklist requires an institution context: without one,
+  // GET /api/admin/onboarding answers 400 (INSTITUTION_REQUIRED) for a
+  // SUPER_ADMIN with no `active_institution_id` selection — and 403 for an
+  // ADMIN with no institution assigned.
+  const cookieStore = await cookies();
+  const activeInstitutionId = cookieStore.get('active_institution_id')?.value ?? null;
+  const showOnboarding = Boolean(session.user.institutionId || activeInstitutionId);
 
   let subscriptionAlert: SubscriptionAlertState = { status: 'ok', invoice: null };
   if (session.user.role === 'ADMIN' && session.user.institutionId) {
@@ -80,8 +89,8 @@ export default async function AdminDashboardPage() {
         <StatsCards data={data} />
       </KpiStrip>
 
-      {/* Onboarding checklist for new institutions */}
-      <OnboardingChecklist />
+      {/* Onboarding checklist for new institutions (needs an active institution) */}
+      {showOnboarding && <OnboardingChecklist />}
 
       {/* Middle panels */}
       <DashboardPanels data={data} />
