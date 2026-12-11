@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashSync } from 'bcryptjs';
+import { ensureEventsGateRow } from '../src/lib/eventos/gate-row';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -105,6 +106,16 @@ async function main() {
     });
   }
   console.log(`Site config keys ensured for institution ${club.slug}.`);
+
+  // Platform-level events feature gate (design D9), created OFF by default
+  // (proposal rollback plan) and left untouched when it already exists, so
+  // enabling the gate survives a re-seed.
+  const gateOutcome = await ensureEventsGateRow(prisma);
+  if (gateOutcome === 'created') {
+    console.log('Platform events gate created (events_enabled = false, off by default).');
+  } else {
+    console.log('Platform events gate already present; value left untouched.');
+  }
 }
 
 main()

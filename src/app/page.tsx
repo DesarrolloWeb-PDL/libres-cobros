@@ -9,14 +9,18 @@ import { commitments } from '@/lib/pricing-commitments';
 import { getActiveLandingPlans, type LandingPlan } from '@/lib/saas-plans';
 import {
   ArrowRight,
+  Armchair,
+  Banknote,
   BellRing,
   Building2,
   CreditCard,
   Percent,
   Receipt,
   Settings,
+  Ticket,
   UserPlus,
   Users,
+  UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
 
@@ -99,6 +103,33 @@ const features = [
     title: 'Multi-institución',
     description:
       'Administrá varias instituciones desde un mismo panel, con su propio padrón, sus cuotas y sus reportes.',
+  },
+];
+
+const eventFeatures = [
+  {
+    icon: Ticket,
+    title: 'Entradas con QR',
+    description:
+      'Vendé entradas online con Mercado Pago o Stripe: el socio o visitante paga, recibe su entrada con código QR y entra con un escaneo. Sin app, sin planillas.',
+  },
+  {
+    icon: Armchair,
+    title: 'Sectores, mesas y asientos',
+    description:
+      'Organizá el espacio como quieras: canchas, sectores, mesas numeradas o butacas. Cada asiento se vende una sola vez, sin dobles reservas.',
+  },
+  {
+    icon: UtensilsCrossed,
+    title: 'Cantina y barra bajo control',
+    description:
+      'Cargá el stock, vendé desde el celular en la barra y entregá los pedidos con entrega exacta. El inventario no se descontrola.',
+  },
+  {
+    icon: Banknote,
+    title: 'Caja cerrada, plata clara',
+    description:
+      'Sesiones de caja con arqueo y liquidación al cierre del evento: cuánto entró, cuánto se vendió y qué le corresponde al organizador.',
   },
 ];
 
@@ -258,6 +289,48 @@ export default async function LandingPage() {
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        {/* Eventos puntuales — new one-off events domain */}
+        <section id="eventos" className="py-16 px-6 border-t border-border bg-secondary scroll-mt-24">
+          <div className="max-w-5xl mx-auto">
+            <div className="text-center mb-12">
+              <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1 font-mono text-xs font-medium uppercase tracking-[0.2em] text-accent">
+                Nuevo
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-heading font-extrabold tracking-tight">
+                Del club a la calle: festivales, cenas y torneos con entradas QR
+              </h2>
+              <p className="mt-4 max-w-2xl mx-auto text-muted-foreground leading-relaxed">
+                Vendé entradas, organizá sectores y mesas, atendé la cantina y cerrá la caja del
+                evento — todo en un sistema aparte de las cuotas, con su propio ingreso y su
+                propia liquidación.
+              </p>
+            </div>
+            <div className="grid gap-8 sm:grid-cols-2">
+              {eventFeatures.map((feature) => {
+                const Icon = feature.icon;
+                return (
+                  <div
+                    key={feature.title}
+                    className="p-6 rounded-xl border border-border bg-card ring-1 ring-accent/30"
+                  >
+                    <div className="flex size-12 items-center justify-center rounded-lg bg-accent/10 mb-4">
+                      <Icon className="size-6 text-accent" />
+                    </div>
+                    <h3 className="text-lg font-heading font-bold mb-2">{feature.title}</h3>
+                    <p className="text-sm text-muted-foreground leading-relaxed">{feature.description}</p>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-8 text-center text-muted-foreground leading-relaxed">
+              Se activa por club, cuando lo necesites —{' '}
+              <Link href="/registro" className="font-medium text-primary hover:underline">
+                registrá el tuyo y probalo →
+              </Link>
+            </p>
           </div>
         </section>
 
