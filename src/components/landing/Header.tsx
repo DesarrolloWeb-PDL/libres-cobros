@@ -10,6 +10,7 @@ const navItems = [
   { label: 'Por qué', href: '#problema' },
   { label: 'Cómo funciona', href: '#como-funciona' },
   { label: 'Funciones', href: '#funciones' },
+  { label: 'Eventos', href: '#eventos' },
   { label: 'Precios', href: '#precios' },
   { label: 'FAQ', href: '#faq' },
 ];
