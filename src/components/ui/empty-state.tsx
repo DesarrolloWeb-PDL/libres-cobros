@@ -15,12 +15,30 @@ interface EmptyStateProps {
   className?: string
 }
 
+const FORWARD_REF_TYPE = Symbol.for('react.forward_ref')
+const MEMO_TYPE = Symbol.for('react.memo')
+
+/**
+ * A component reference that must be instantiated instead of rendered as a
+ * child: function components, `forwardRef` icons (lucide-react) and `memo`
+ * wrappers. Portals and fragments carry other `$$typeof` values and stay
+ * plain nodes, exactly as before.
+ */
+function isComponentReference(
+  icon: EmptyStateIcon
+): icon is React.ComponentType<{ className?: string }> {
+  if (typeof icon === 'function') return true
+  if (typeof icon !== 'object' || icon === null) return false
+  const type = (icon as { $$typeof?: symbol }).$$typeof
+  return type === FORWARD_REF_TYPE || type === MEMO_TYPE
+}
+
 function renderIcon(icon: EmptyStateIcon) {
   if (React.isValidElement(icon)) {
     return icon
   }
-  if (typeof icon === "function") {
-    const Icon = icon as React.ComponentType<{ className?: string }>
+  if (isComponentReference(icon)) {
+    const Icon = icon
     return <Icon className="size-10 text-muted-foreground/50" />
   }
   return icon
