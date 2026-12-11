@@ -391,6 +391,21 @@ describe('4.3 public checkout (spec TIC-3 / design D2, D4, D7)', () => {
     expect(mockPrisma.eventTicketType.findMany).not.toHaveBeenCalled();
   });
 
+  it('carries the order id on the gateway return URLs (on-screen QR lookup)', async () => {
+    saleEvent();
+    mockPrisma.eventTicketType.findMany.mockResolvedValue([ticketTypeRow()]);
+
+    await checkout(request(BUYER_BODY));
+
+    expect(mockCreateMercadoPagoPreference).toHaveBeenCalledWith(
+      expect.objectContaining({
+        successUrl: expect.stringContaining('order=order-1'),
+        failureUrl: expect.stringContaining('order=order-1'),
+        pendingUrl: expect.stringContaining('order=order-1'),
+      })
+    );
+  });
+
   it('leaves the order PENDING (sweep-owned release) when the gateway call fails', async () => {
     saleEvent();
     mockPrisma.eventTicketType.findMany.mockResolvedValue([ticketTypeRow()]);
