@@ -604,6 +604,7 @@ model Event {
 
   organizer      EventOrganizer      @relation(fields: [organizerId], references: [id])
   contract       EventContract?
+  quote          EventQuote?
   ticketTypes    EventTicketType[]
   sectors        EventSector[]
   seatHolds      EventSeatHold[]
@@ -893,6 +894,54 @@ model EventSettlement {
   event Event @relation(fields: [eventId], references: [id])
 
   @@index([computedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Per-event itemized quote ("Presupuesto por evento") — additive (design D1).
+// Zero foreign keys to Member, Plan, Fee or Payment; every money column is
+// Decimal; no stored total anywhere (totals are derived at settlement only).
+// ---------------------------------------------------------------------------
+
+// Exactly four kinds, no fifth. Connectivity is NEVER a priced kind: it is
+// included in the EQUIPMENT rental and may only appear as description text.
+enum EventQuoteLineKind {
+  TICKETING_BASE
+  TICKETING_PER_TICKET
+  POS_USER
+  EQUIPMENT
+}
+
+// Exactly one quote per event instance (load-bearing @unique, design D1).
+model EventQuote {
+  id        String   @id @default(cuid())
+  eventId   String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event            @relation(fields: [eventId], references: [id])
+  lines EventQuoteLine[]
+}
+
+// Itemized line. No `lineTotal`/`total` column BY DESIGN (design D2): line
+// totals are recomputed in Decimal at settlement and never persisted, so a
+// tampered POST cannot influence a stored amount. `quantity = 0` on
+// TICKETING_PER_TICKET is a documented placeholder overridden by the
+// settlement-time `ticketsIssued` count. No unique on `kind`: several
+// EQUIPMENT lines per quote are legal (design D1).
+model EventQuoteLine {
+  id          String            @id @default(cuid())
+  quoteId     String
+  kind        EventQuoteLineKind
+  description String            @default("")
+  quantity    Int
+  unitAmount  Decimal
+  // Deterministic line ordering for GET /api/eventos/[id]/quote (design D6).
+  createdAt   DateTime          @default(now())
+
+  // Cascade so the replace-all write in the quote PUT cannot orphan rows.
+  quote EventQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
 }
 
 // ---------------------------------------------------------------------------
