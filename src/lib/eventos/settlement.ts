@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
+import { EVENT_QUOTE_PRICING_KEY } from '@/lib/eventos/gate-row';
 
 /**
  * Settlement math for ONE event instance (design slice S6; tasks 7.2–7.5;
@@ -52,9 +54,10 @@ export class SettlementError extends Error {
  * Spanish domain texts for the two quote fee errors, verbatim from design
  * D8's error-taxonomy table. The settlement route maps the thrown code to
  * these title/message pairs with a 409 (exactly parallel to the existing
- * contract mapping); `QUOTE_MISSING` has no thrower yet — the absence check
- * lives at the settlement call site (task 2.2), while `computeQuotePlatformFee`
- * receives the lines of an already-found quote row.
+ * contract mapping). `QUOTE_MISSING` is thrown by `computeSettlementTotals`
+ * when the pricing flag is ON and no quote row exists (task 2.2), while
+ * `computeQuotePlatformFee` receives the lines of an already-found quote
+ * row and raises `QUOTE_INVALID`.
  */
 export const QUOTE_ERROR_TEXT = {
   QUOTE_MISSING: {
@@ -114,6 +117,14 @@ export interface ProductPoolRow {
 
 /** The event-scoped delegates `computeSettlementTotals` reads. */
 export interface SettlementReadClient {
+  // The two pricing-flag members are derived from the REAL client types
+  // (the `gate-row.ts` precedent) rather than hand-written: `findFirst`/
+  // `findUnique` carry Prisma's generic `SelectSubset`/`AtLeast` argument
+  // types, which a structural `{ where: Record<string, unknown> }` copy does
+  // not relate to. The route's transaction client stays assignable, and the
+  // test mocks are plain `vi.fn()` doubles.
+  siteConfig: Pick<PrismaClient['siteConfig'], 'findFirst'>;
+  eventQuote: Pick<PrismaClient['eventQuote'], 'findUnique'>;
   eventTicket: {
     count(args: { where: Record<string, unknown> }): Promise<number>;
   };
@@ -138,6 +149,36 @@ export interface SettlementReadClient {
   eventContract: {
     findUnique(args: { where: Record<string, unknown> }): Promise<ContractTerms | null>;
   };
+}
+
+/**
+ * The subset of the transaction client the D5 event-row lock needs: the
+ * tagged-template `$queryRaw` of an interactive `prisma.$transaction`.
+ */
+export interface SettlementLockClient {
+  $queryRaw<T = unknown>(
+    strings: TemplateStringsArray,
+    ...values: unknown[]
+  ): Promise<T>;
+}
+
+/**
+ * D5 event-row lock — `SELECT id FROM "Event" WHERE id = $1 FOR UPDATE`.
+ *
+ * The FIRST statement of the settlement transaction (this file's call site:
+ * `lockEventRow(tx, eventId)` before `computeSettlementTotals`); the quote
+ * `PUT` transaction (PR4) takes the same lock first on its side, so quote
+ * edits and settlement serialize on the event row instead of racing:
+ * whichever transaction gets the lock first commits its view of the quote,
+ * and the other one reads it afterwards. The event row always exists (unlike
+ * a not-yet-created quote row), so the lock cannot miss. Throws nothing; a
+ * failed lock rolls the transaction back.
+ */
+export async function lockEventRow(
+  client: SettlementLockClient,
+  eventId: string
+): Promise<void> {
+  await client.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
 }
 
 /** Prisma returns `Decimal` for `Decimal` columns; mocks may hand back numbers. */
@@ -341,7 +382,8 @@ export function computeQuotePlatformFee(
  *   matches; a NEGATIVE value means the drawer counted less than the till
  *   recorded (a shortage of that magnitude).
  *
- * All reads carry `eventId`; the contract row supplies the fee mode.
+ * All reads carry `eventId`; the fee comes from the event's quote lines when
+ * the pricing flag is ON, otherwise from the contract row (design D4).
  */
 export async function computeSettlementTotals(
   client: SettlementReadClient,
@@ -413,14 +455,54 @@ export async function computeSettlementTotals(
   }
   const deliveredQty = soldQty - awaitingHandover;
 
-  const contract = await client.eventContract.findUnique({ where: { eventId } });
-  if (!contract) {
-    throw new SettlementError(
-      'CONTRACT_MISSING',
-      'The event has no platform contract to compute the fee from'
-    );
+  // SINGLE FLAG READ POINT (design D4): the pricing flag is read exactly
+  // once per settlement, through the injected client — never `gate.ts`'s
+  // module-level `prisma` — so tests can drive both paths and pin the
+  // single read. Fail-closed BOTH ways: only an explicit `'true'` (trimmed,
+  // case-insensitive, same predicate as `gate.ts`) selects the quote path;
+  // an absent row, `''`, or any other value keeps the contract path.
+  const flagRow = await client.siteConfig.findFirst({
+    where: { clubId: null, key: EVENT_QUOTE_PRICING_KEY },
+    select: { value: true },
+    // Full ordering (not just updatedAt) so a duplicate platform row can
+    // never flip the fee source run-to-run — mirrors `gate.ts`.
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+  });
+  const quotePricingEnabled =
+    flagRow !== null && flagRow.value.trim().toLowerCase() === 'true';
+
+  let platformFee: Prisma.Decimal;
+  if (quotePricingEnabled) {
+    // QUOTE PATH (design D3 / spec SET-7): the contract is NOT read for the
+    // fee — `revenue` above is still computed and stored, but informationally.
+    const quote = await client.eventQuote.findUnique({
+      where: { eventId },
+      include: { lines: true },
+    });
+    if (!quote) {
+      // QUOTE_MISSING at the settlement call site (spec SET-8): a quoteless
+      // event cannot settle while the flag is ON — no default fee is ever
+      // invented (proposal decision 8). The throw rolls the transaction
+      // back, so nothing is written.
+      throw new SettlementError(
+        'QUOTE_MISSING',
+        QUOTE_ERROR_TEXT.QUOTE_MISSING.message
+      );
+    }
+    // QUOTE_INVALID propagates from `computeQuotePlatformFee`'s validation.
+    platformFee = computeQuotePlatformFee(quote.lines, ticketsIssued);
+  } else {
+    // CONTRACT PATH (flag OFF / absent row): byte-for-byte the PR2 behavior —
+    // the rollback switch restores exactly this code path.
+    const contract = await client.eventContract.findUnique({ where: { eventId } });
+    if (!contract) {
+      throw new SettlementError(
+        'CONTRACT_MISSING',
+        'The event has no platform contract to compute the fee from'
+      );
+    }
+    platformFee = computePlatformFee(contract, revenue);
   }
-  const platformFee = computePlatformFee(contract, revenue);
 
   return {
     ticketsIssued,

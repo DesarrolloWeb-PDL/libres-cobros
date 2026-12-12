@@ -31,8 +31,10 @@ const { mockPrisma, mockGetServerSession, mockCookies } = vi.hoisted(() => ({
     eventProductComponent: { findMany: vi.fn() },
     eventProduct: { findMany: vi.fn() },
     eventContract: { findUnique: vi.fn() },
+    eventQuote: { findUnique: vi.fn() },
     eventSettlement: { findUnique: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
   mockGetServerSession: vi.fn(),
   mockCookies: vi.fn(),
@@ -52,6 +54,7 @@ import {
   QUOTE_ERROR_TEXT,
   type QuoteLineRow,
 } from '@/lib/eventos/settlement';
+import { EVENT_QUOTE_PRICING_KEY } from '@/lib/eventos/gate-row';
 
 const EVENT_ID = 'e1';
 const OTHER_EVENT_ID = 'e2';
@@ -96,6 +99,10 @@ interface Db {
     fixedAmount: Prisma.Decimal | null;
     percentage: Prisma.Decimal | null;
   } | null;
+  quotes: Array<{
+    eventId: string;
+    lines: Array<{ kind: string; quantity: number; unitAmount: Prisma.Decimal }>;
+  }>;
 }
 
 /** Foreign noise present in EVERY test: only an unscoped read would see it. */
@@ -139,6 +146,15 @@ function foreignNoise(): Db {
     ],
     products: [{ eventId: OTHER_EVENT_ID, pendingDelivery: 66 }],
     contract: null,
+    // The second event's quote (task 2.2 verify): only an unscoped quote
+    // read would ever see it — a missing `eventId` filter leaks its lines
+    // into the settled fee.
+    quotes: [
+      {
+        eventId: OTHER_EVENT_ID,
+        lines: [{ kind: 'EQUIPMENT', quantity: 1, unitAmount: dec('999999999') }],
+      },
+    ],
   };
 }
 
@@ -220,6 +236,11 @@ function installTotalsReads(): void {
         ? { ...db.contract }
         : null
   );
+
+  mockPrisma.eventQuote.findUnique.mockImplementation(
+    async (args: { where: { eventId: string } }) =>
+      db.quotes.find((quote) => quote.eventId === args.where.eventId) ?? null
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -244,8 +265,31 @@ function withParams(id: string) {
   return { params: Promise.resolve({ id }) };
 }
 
+/**
+ * Row returned for the pricing-flag read (`event_quote_pricing_enabled`):
+ * `null` = absent row = OFF (fail-closed, design D4). `gateOn()` resets it,
+ * so every pre-existing contract-path case keeps its flag OFF unless a test
+ * opts in via `pricingFlagOn()`.
+ */
+let pricingFlagRow: { value: string } | null = null;
+
+/**
+ * The events gate (`events_enabled`) stays ON for every test, while the
+ * pricing flag is answered per key: `siteConfig.findFirst` is shared by the
+ * guard's gate read and the settlement's single flag read (design D4), so
+ * the mock dispatches on `where.key` instead of returning one row for both.
+ */
 function gateOn(): void {
-  mockPrisma.siteConfig.findFirst.mockResolvedValue({ value: 'true' });
+  pricingFlagRow = null;
+  mockPrisma.siteConfig.findFirst.mockImplementation(
+    async (args: { where?: { key?: string } }) =>
+      args?.where?.key === EVENT_QUOTE_PRICING_KEY ? pricingFlagRow : { value: 'true' }
+  );
+}
+
+/** Turns the pricing flag ON for the current test (explicit `'true'`). */
+function pricingFlagOn(): void {
+  pricingFlagRow = { value: 'true' };
 }
 
 /** The event row `requireOwnedEvent` and `transitionEvent` both read. */
@@ -270,6 +314,7 @@ beforeEach(() => {
     for (const fn of Object.values(model)) (fn as ReturnType<typeof vi.fn>).mockReset();
   }
   (mockPrisma.$transaction as ReturnType<typeof vi.fn>).mockReset();
+  (mockPrisma.$queryRaw as ReturnType<typeof vi.fn>).mockReset();
   mockGetServerSession.mockReset();
   mockCookies.mockReset();
   mockCookies.mockResolvedValue({ get: () => undefined });
@@ -1103,5 +1148,217 @@ describe('2.1 quote platform fee from line items (spec SET-7, design D3)', () =>
       title: 'Presupuesto inválido',
       message: 'El presupuesto no define importes válidos para calcular la comisión',
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2.2 (PR3) — the single flag read point (D4), the D5 event-row lock, and the
+// D8 route mapping, all through mocked Prisma. The fixture carries the second
+// event's quote (foreignNoise), so every quote read here proves its `eventId`
+// scope; the flag is dispatched per key because `siteConfig.findFirst` is
+// shared by the guard's `events_enabled` read and the settlement's ONE
+// `event_quote_pricing_enabled` read.
+// ---------------------------------------------------------------------------
+describe('2.2 settlement fee source behind the pricing flag (spec SET-7/SET-8, design D4/D5/D8)', () => {
+  it('flag ON computes the fee from the quote lines and never reads the contract', async () => {
+    eventRow('CLOSED');
+    pricingFlagOn();
+    db.tickets = Array.from({ length: 37 }, () => ({ eventId: EVENT_ID }));
+    db.orders = [
+      {
+        id: 'oa-1',
+        eventId: EVENT_ID,
+        status: 'PAID',
+        gateway: 'STRIPE',
+        total: dec('100000'),
+      },
+    ];
+    // A contract exists: reading it would yield 50000 — the quote path must
+    // win instead: 1×30000 + 37×1500.50 = 85518.50 exactly (D3 math).
+    db.contract = {
+      eventId: EVENT_ID,
+      feeMode: 'FIXED',
+      fixedAmount: dec('50000'),
+      percentage: null,
+    };
+    db.quotes.push({
+      eventId: EVENT_ID,
+      lines: [
+        { kind: 'TICKETING_BASE', quantity: 1, unitAmount: dec('30000') },
+        { kind: 'TICKETING_PER_TICKET', quantity: 0, unitAmount: dec('1500.50') },
+      ],
+    });
+
+    const response = await settle(request(), withParams(EVENT_ID));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data.platformFee).toBe('85518.5'); // Decimal string, never a float
+    expect(body.data.revenue).toBe('100000'); // still computed and stored (informational)
+    // The contract is NOT read for the fee while the flag is ON (D4).
+    expect(mockPrisma.eventContract.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.eventQuote.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { eventId: EVENT_ID } })
+    );
+  });
+
+  it('flag ON with no quote answers 409 QUOTE_MISSING, create never called, event still CLOSED', async () => {
+    eventRow('CLOSED');
+    pricingFlagOn();
+    // No e1 quote — only the fixture's second-event quote exists. An unscoped
+    // read would settle with its 999999999 line instead of failing.
+    const response = await settle(request(), withParams(EVENT_ID));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('Presupuesto faltante');
+    expect(body.details).toBe('El evento no tiene presupuesto para calcular la comisión');
+    expect(body.code).toBe('QUOTE_MISSING');
+    expect(mockPrisma.eventQuote.findUnique).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.eventQuote.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { eventId: EVENT_ID } })
+    );
+    // Nothing written, and no CLOSED → SETTLED transition: the event is
+    // still CLOSED, exactly as the throw rolled the transaction back.
+    expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
+    expect(mockPrisma.event.updateMany).not.toHaveBeenCalled();
+    expect(settlementRow).toBeNull();
+  });
+
+  it('flag ON with an unusable quote answers 409 QUOTE_INVALID with nothing written', async () => {
+    eventRow('CLOSED');
+    pricingFlagOn();
+    db.quotes.push({
+      eventId: EVENT_ID,
+      lines: [{ kind: 'POS_USER', quantity: 1, unitAmount: dec('-50') }],
+    });
+
+    const response = await settle(request(), withParams(EVENT_ID));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toBe('Presupuesto inválido');
+    expect(body.details).toBe(
+      'El presupuesto no define importes válidos para calcular la comisión'
+    );
+    expect(body.code).toBe('QUOTE_INVALID');
+    // Rolled back with nothing written: no settlement row, no transition.
+    expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
+    expect(mockPrisma.event.updateMany).not.toHaveBeenCalled();
+    expect(settlementRow).toBeNull();
+  });
+
+  it('an absent flag row keeps the contract path and never reads a quote', async () => {
+    eventRow('CLOSED');
+    // `pricingFlagRow` stays null — the absent row is OFF (fail-closed D4).
+    db.contract = {
+      eventId: EVENT_ID,
+      feeMode: 'PERCENTAGE',
+      fixedAmount: null,
+      percentage: dec('10'),
+    };
+    db.orders = [
+      {
+        id: 'oa-1',
+        eventId: EVENT_ID,
+        status: 'PAID',
+        gateway: 'STRIPE',
+        total: dec('100000'),
+      },
+    ];
+
+    const response = await settle(request(), withParams(EVENT_ID));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data.platformFee).toBe('10000'); // 10% of 100000, contract math
+    expect(mockPrisma.eventQuote.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.eventContract.findUnique).toHaveBeenCalledWith({
+      where: { eventId: EVENT_ID },
+    });
+  });
+
+  it('a non-true flag row also keeps the contract path (fail-closed both ways)', async () => {
+    eventRow('CLOSED');
+    pricingFlagRow = { value: 'false' }; // present row, explicit OFF
+    db.contract = {
+      eventId: EVENT_ID,
+      feeMode: 'FIXED',
+      fixedAmount: dec('4000'),
+      percentage: null,
+    };
+
+    const response = await settle(request(), withParams(EVENT_ID));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.data.platformFee).toBe('4000');
+    expect(mockPrisma.eventQuote.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.eventContract.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the pricing flag exactly ONCE per settlement, pinned to clubId: null', async () => {
+    eventRow('CLOSED');
+    pricingFlagOn();
+    db.quotes.push({
+      eventId: EVENT_ID,
+      lines: [{ kind: 'TICKETING_BASE', quantity: 1, unitAmount: dec('1000') }],
+    });
+
+    const response = await settle(request(), withParams(EVENT_ID));
+    expect(response.status).toBe(200);
+
+    const pricingReads = mockPrisma.siteConfig.findFirst.mock.calls.filter(
+      (call) =>
+        (call[0] as { where?: { key?: string } }).where?.key === EVENT_QUOTE_PRICING_KEY
+    );
+    expect(pricingReads).toHaveLength(1);
+    expect(pricingReads[0][0]).toMatchObject({
+      where: { clubId: null, key: EVENT_QUOTE_PRICING_KEY },
+    });
+    // The guard's `events_enabled` read is a DIFFERENT key and still runs.
+    const gateReads = mockPrisma.siteConfig.findFirst.mock.calls.filter(
+      (call) => (call[0] as { where?: { key?: string } }).where?.key === 'events_enabled'
+    );
+    expect(gateReads).toHaveLength(1);
+  });
+
+  it('issues the D5 event-row lock first — before any flag, quote, or total read', async () => {
+    eventRow('CLOSED');
+    pricingFlagOn();
+    db.quotes.push({
+      eventId: EVENT_ID,
+      lines: [{ kind: 'TICKETING_BASE', quantity: 1, unitAmount: dec('1000') }],
+    });
+
+    const response = await settle(request(), withParams(EVENT_ID));
+    expect(response.status).toBe(200);
+
+    // Exactly one lock, carrying the raw `FOR UPDATE` statement for THIS event.
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = mockPrisma.$queryRaw.mock.calls[0] as [
+      TemplateStringsArray,
+      string,
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('SELECT id FROM "Event" WHERE id =');
+    expect(sql).toContain('FOR UPDATE');
+    expect(values).toEqual([EVENT_ID]);
+
+    // Ordering: the lock is the FIRST statement inside the transaction —
+    // nothing (flag read included) may read the quote before it is held.
+    const lockOrder = mockPrisma.$queryRaw.mock.invocationCallOrder[0];
+    expect(lockOrder).toBeLessThan(mockPrisma.eventTicket.count.mock.invocationCallOrder[0]);
+    const pricingReadIndex = mockPrisma.siteConfig.findFirst.mock.calls.findIndex(
+      (call) =>
+        (call[0] as { where?: { key?: string } }).where?.key === EVENT_QUOTE_PRICING_KEY
+    );
+    expect(pricingReadIndex).toBeGreaterThanOrEqual(0);
+    expect(lockOrder).toBeLessThan(
+      mockPrisma.siteConfig.findFirst.mock.invocationCallOrder[pricingReadIndex]
+    );
+    expect(lockOrder).toBeLessThan(mockPrisma.eventQuote.findUnique.mock.invocationCallOrder[0]);
+    expect(lockOrder).toBeLessThan(mockPrisma.eventSettlement.create.mock.invocationCallOrder[0]);
+    expect(lockOrder).toBeLessThan(mockPrisma.event.updateMany.mock.invocationCallOrder[0]);
   });
 });

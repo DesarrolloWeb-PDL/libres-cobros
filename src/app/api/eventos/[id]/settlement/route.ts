@@ -3,7 +3,12 @@ import { apiDbError, apiError, apiSuccess } from '@/lib/api-response';
 import { prisma } from '@/lib/db';
 import { EventAuthError, requireOwnedEvent } from '@/lib/eventos/guard';
 import { LifecycleError, transitionEvent } from '@/lib/eventos/lifecycle';
-import { SettlementError, computeSettlementTotals } from '@/lib/eventos/settlement';
+import {
+  QUOTE_ERROR_TEXT,
+  SettlementError,
+  computeSettlementTotals,
+  lockEventRow,
+} from '@/lib/eventos/settlement';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +95,12 @@ export async function POST(request: NextRequest, { params }: Params) {
     //     transition racing a concurrent status change — rolls the whole
     //     thing back.
     const settlement = await prisma.$transaction(async (tx) => {
+      // D5 event-row lock — the FIRST statement of the transaction, before
+      // any flag, quote, or total read: settlement serializes against
+      // concurrent quote `PUT`s on the event row (design sequence diagrams
+      // 2–3). Nothing in `computeSettlementTotals` reads the quote before
+      // this lock is held.
+      await lockEventRow(tx, eventId);
       const totals = await computeSettlementTotals(tx, eventId);
 
       const created = await tx.eventSettlement.create({
@@ -143,6 +154,12 @@ export async function POST(request: NextRequest, { params }: Params) {
       return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     if (error instanceof SettlementError) {
+      // Quote errors (design D8) carry their own 409s — they must never fall
+      // through to the CONTRACT_INVALID text (the PR2 leftover this fixes).
+      if (error.code === 'QUOTE_MISSING' || error.code === 'QUOTE_INVALID') {
+        const text = QUOTE_ERROR_TEXT[error.code];
+        return apiError(text.title, 409, text.message, error.code);
+      }
       return error.code === 'CONTRACT_MISSING'
         ? apiError(
             'Contrato faltante',
