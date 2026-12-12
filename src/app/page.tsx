@@ -23,6 +23,7 @@ import {
   UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,12 +107,21 @@ const features = [
   },
 ];
 
-const eventFeatures = [
+type EventFeature = {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  /** Optional photo background (renders with the navy scrim + white copy). */
+  photo?: string;
+};
+
+const eventFeatures: EventFeature[] = [
   {
     icon: Ticket,
     title: 'Entradas con QR',
     description:
       'Vendé entradas online con Mercado Pago o Stripe: el socio o visitante paga, recibe su entrada con código QR y entra con un escaneo. Sin app, sin planillas.',
+    photo: '/img/eventos-entradas.jpg',
   },
   {
     icon: Armchair,
@@ -124,6 +134,7 @@ const eventFeatures = [
     title: 'Cantina y barra bajo control',
     description:
       'Cargá el stock, vendé desde el celular en la barra y entregá los pedidos con entrega exacta. El inventario no se descontrola.',
+    photo: '/img/eventos-cantina.jpg',
   },
   {
     icon: Banknote,
@@ -319,13 +330,35 @@ export default async function LandingPage() {
                 return (
                   <div
                     key={feature.title}
-                    className="p-6 rounded-xl border border-border bg-card ring-1 ring-accent/30"
+                    className={`relative overflow-hidden p-6 rounded-xl border border-border ring-1 ring-accent/30${
+                      feature.photo ? '' : ' bg-card'
+                    }`}
                   >
-                    <div className="flex size-12 items-center justify-center rounded-lg bg-accent/10 mb-4">
-                      <Icon className="size-6 text-accent" />
+                    {feature.photo && (
+                      <>
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-cover bg-center"
+                          style={{ backgroundImage: `url(${feature.photo})` }}
+                        />
+                        <div aria-hidden="true" className="absolute inset-0 hero-scrim-navy" />
+                      </>
+                    )}
+                    <div className="relative z-10">
+                      <div className="flex size-12 items-center justify-center rounded-lg bg-accent/10 mb-4">
+                        <Icon className="size-6 text-accent" />
+                      </div>
+                      <h3
+                        className={`text-lg font-heading font-bold mb-2${feature.photo ? ' text-white' : ''}`}
+                      >
+                        {feature.title}
+                      </h3>
+                      <p
+                        className={`text-sm leading-relaxed${feature.photo ? ' text-white/85' : ' text-muted-foreground'}`}
+                      >
+                        {feature.description}
+                      </p>
                     </div>
-                    <h3 className="text-lg font-heading font-bold mb-2">{feature.title}</h3>
-                    <p className="text-sm text-muted-foreground leading-relaxed">{feature.description}</p>
                   </div>
                 );
               })}

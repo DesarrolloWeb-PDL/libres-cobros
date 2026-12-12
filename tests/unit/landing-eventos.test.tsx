@@ -61,7 +61,34 @@ describe('Landing — sección de eventos', () => {
     expect(backdrop?.innerHTML).toContain('/img/landing-eventos.jpg');
   });
 
-  it('la imagen de la banda existe en public/img', () => {
-    expect(existsSync(resolve(process.cwd(), 'public/img/landing-eventos.jpg'))).toBe(true);
+  it('los assets de fotos de eventos existen en public/img', () => {
+    for (const asset of ['landing-eventos.jpg', 'eventos-entradas.jpg', 'eventos-cantina.jpg']) {
+      expect(existsSync(resolve(process.cwd(), 'public/img', asset))).toBe(true);
+    }
+  });
+
+  it('las cards de entradas y cantina usan foto de fondo con scrim', async () => {
+    render(await LandingPage());
+
+    const section = document.getElementById('eventos')!;
+    const headings = Array.from(section.querySelectorAll('h3'));
+    const cardOf = (pattern: RegExp) =>
+      headings.find((h) => pattern.test(h.textContent ?? ''))?.closest('div[class*="rounded-xl"]');
+
+    const entradas = cardOf(/entradas/i);
+    const cantina = cardOf(/cantina/i);
+    const sectores = cardOf(/sectores/i);
+    const caja = cardOf(/caja/i);
+
+    expect(entradas).not.toBeNull();
+    expect(entradas!.innerHTML).toContain('/img/eventos-entradas.jpg');
+    expect(cantina).not.toBeNull();
+    expect(cantina!.innerHTML).toContain('/img/eventos-cantina.jpg');
+
+    // The sectors and cash cards stay on the solid card background.
+    expect(sectores).not.toBeNull();
+    expect(sectores!.innerHTML).not.toContain('/img/');
+    expect(caja).not.toBeNull();
+    expect(caja!.innerHTML).not.toContain('/img/');
   });
 });
