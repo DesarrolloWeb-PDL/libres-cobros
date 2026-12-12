@@ -97,6 +97,102 @@ export const ContractUpsertSchema = z
 export type ContractUpsertInput = z.infer<typeof ContractUpsertSchema>;
 
 /**
+ * Quote line (task 3.1 / spec `event-pricing` / design D2): the server is
+ * the ONLY source of line math, so this schema both rejects and normalizes.
+ *
+ * | Kind                    | quantity rule                       | stored |
+ * |-------------------------|-------------------------------------|--------|
+ * | `TICKETING_BASE`        | `1` or omitted                      | `1`    |
+ * | `TICKETING_PER_TICKET`  | not accepted (settlement derives it)| `0`    |
+ * | `POS_USER` / `EQUIPMENT`| required integer `>= 1`             | posted |
+ *
+ * - only the four `EventQuoteLineKind` values are accepted — connectivity is
+ *   never a priced kind, it may only appear as `description` text;
+ * - unknown keys are stripped (zod's default object mode), so a posted
+ *   `total`/`lineTotal` is discarded before anything can reach the database;
+ * - `unitAmount` is required and `>= 0`; line totals are never persisted or
+ *   echoed — settlement recomputes them in `Decimal` (design D3).
+ *
+ * Every failure carries a Spanish message so `validationDetail` answers 400
+ * `VALIDATION_ERROR` with Spanish detail, exactly like `ContractUpsertSchema`.
+ */
+export const QuoteLineSchema = z
+  .object({
+    kind: z.enum(
+      ['TICKETING_BASE', 'TICKETING_PER_TICKET', 'POS_USER', 'EQUIPMENT'],
+      'Tipo de línea inválido'
+    ),
+    description: z.string().optional(),
+    quantity: z
+      .number('La cantidad debe ser un número entero')
+      .int('La cantidad debe ser un número entero')
+      .optional(),
+    unitAmount: z.number('unitAmount es obligatoria').min(0, 'unitAmount no puede ser negativo'),
+  })
+  .superRefine((line, ctx) => {
+    if (line.kind === 'TICKETING_BASE') {
+      if (line.quantity !== undefined && line.quantity !== 1) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['quantity'],
+          message: 'La cantidad de TICKETING_BASE debe ser 1',
+        });
+      }
+      return;
+    }
+    if (line.kind === 'TICKETING_PER_TICKET') {
+      // The per-ticket quantity cannot be known at quote time: settlement
+      // substitutes `ticketsIssued` (design D2/D3), so whatever the client
+      // posts here is ignored and normalized to the `0` placeholder below.
+      return;
+    }
+    // POS_USER / EQUIPMENT: an operator-entered integer >= 1.
+    if (line.quantity === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantity'],
+        message: 'quantity es obligatoria para este tipo de línea',
+      });
+    } else if (line.quantity < 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['quantity'],
+        message: 'quantity debe ser al menos 1',
+      });
+    }
+  })
+  .transform((line) => ({
+    ...line,
+    // Forced server-side (design D2). `superRefine` above already rejected a
+    // POS_USER/EQUIPMENT line without a quantity, so only the two fixed
+    // kinds reach the branches that do not read the posted value.
+    quantity:
+      line.kind === 'TICKETING_BASE'
+        ? 1
+        : line.kind === 'TICKETING_PER_TICKET'
+          ? 0
+          : line.quantity!,
+  }));
+
+export type QuoteLineInput = z.infer<typeof QuoteLineSchema>;
+
+/**
+ * The ONE payload the quote `PUT` accepts (task 3.1 / design D6): a line
+ * replace set and nothing else — no totals, no ids; the route derives the
+ * quote from the guarded event (`EventQuote.eventId @unique`).
+ */
+export const QuoteUpsertSchema = z.object(
+  {
+    lines: z
+      .array(QuoteLineSchema, 'lines debe ser un arreglo de líneas')
+      .min(1, 'El presupuesto debe tener al menos una línea'),
+  },
+  'El cuerpo debe ser un objeto con lines'
+);
+
+export type QuoteUpsertInput = z.infer<typeof QuoteUpsertSchema>;
+
+/**
  * CLOSED -> SETTLED belongs exclusively to the Phase 7 settlement endpoint
  * (spec `event-settlement` SET-1), never the generic transition route: until
  * that endpoint exists, `SETTLED` must not be reachable through this schema.
