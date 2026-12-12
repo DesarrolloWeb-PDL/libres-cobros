@@ -150,10 +150,10 @@ async function createGatewaySession(input: {
       amount: input.total.toNumber(),
       clubSlug: input.eventSlug,
       secretKey: input.secret,
-      successUrl: `${eventUrl}?checkout=success`,
+      successUrl: `${eventUrl}?checkout=success&order=${input.orderId}`,
       // Must match one of the four banner values the public event page
       // accepts (tasks.md 4.9): success | cancel | failure | pending.
-      cancelUrl: `${eventUrl}?checkout=cancel`,
+      cancelUrl: `${eventUrl}?checkout=cancel&order=${input.orderId}`,
     });
     return { ref: session.sessionId, url: session.url };
   }
@@ -165,9 +165,9 @@ async function createGatewaySession(input: {
     memberName: input.buyerName,
     clubSlug: input.eventSlug,
     accessToken: input.secret,
-    successUrl: `${eventUrl}?checkout=success`,
-    failureUrl: `${eventUrl}?checkout=failure`,
-    pendingUrl: `${eventUrl}?checkout=pending`,
+    successUrl: `${eventUrl}?checkout=success&order=${input.orderId}`,
+    failureUrl: `${eventUrl}?checkout=failure&order=${input.orderId}`,
+    pendingUrl: `${eventUrl}?checkout=pending&order=${input.orderId}`,
     // The event slug identifies the organizer whose credential verifies this
     // notification — the events webhook never falls back to SiteConfig keys.
     notificationUrl: `${baseUrl}/api/webhooks/eventos/mercadopago?event_slug=${input.eventSlug}`,
