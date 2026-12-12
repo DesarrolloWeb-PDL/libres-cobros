@@ -42,6 +42,8 @@ describe('Landing — sección de eventos', () => {
     expect(headings.some((t) => /sectores|mesas/i.test(t))).toBe(true);
     expect(headings.some((t) => /cantina|stock/i.test(t))).toBe(true);
     expect(headings.some((t) => /liquidaci[oó]n|caja/i.test(t))).toBe(true);
+    expect(headings.some((t) => /pre-venta|anticipad/i.test(t))).toBe(true);
+    expect(headings.some((t) => /t[oó]tem/i.test(t))).toBe(true);
   });
 
   it('el header navega a la sección de eventos', async () => {
@@ -62,12 +64,21 @@ describe('Landing — sección de eventos', () => {
   });
 
   it('los assets de fotos de eventos existen en public/img', () => {
-    for (const asset of ['landing-eventos.jpg', 'eventos-entradas.jpg', 'eventos-cantina.jpg']) {
+    const assets = [
+      'landing-eventos.jpg',
+      'eventos-entradas.jpg',
+      'eventos-cantina.jpg',
+      'eventos-ubicaciones.jpg',
+      'eventos-pre-venta.jpg',
+      'eventos-totem.jpg',
+      'eventos-pto-venta.jpg',
+    ];
+    for (const asset of assets) {
       expect(existsSync(resolve(process.cwd(), 'public/img', asset))).toBe(true);
     }
   });
 
-  it('las cards de entradas y cantina usan foto de fondo con scrim', async () => {
+  it('las cards de fotos usan la imagen de fondo con scrim', async () => {
     render(await LandingPage());
 
     const section = document.getElementById('eventos')!;
@@ -75,20 +86,40 @@ describe('Landing — sección de eventos', () => {
     const cardOf = (pattern: RegExp) =>
       headings.find((h) => pattern.test(h.textContent ?? ''))?.closest('div[class*="rounded-xl"]');
 
-    const entradas = cardOf(/entradas/i);
-    const cantina = cardOf(/cantina/i);
-    const sectores = cardOf(/sectores/i);
-    const caja = cardOf(/caja/i);
+    for (const [pattern, src] of [
+      [/entradas/i, '/img/eventos-entradas.jpg'],
+      [/cantina/i, '/img/eventos-cantina.jpg'],
+      [/t[oó]tem/i, '/img/eventos-totem.jpg'],
+      [/caja/i, '/img/eventos-pto-venta.jpg'],
+    ] as const) {
+      const card = cardOf(pattern);
+      expect(card).not.toBeNull();
+      expect(card!.innerHTML).toContain(src);
+      expect(card!.innerHTML).toContain('bg-cover');
+    }
+  });
 
-    expect(entradas).not.toBeNull();
-    expect(entradas!.innerHTML).toContain('/img/eventos-entradas.jpg');
-    expect(cantina).not.toBeNull();
-    expect(cantina!.innerHTML).toContain('/img/eventos-cantina.jpg');
+  // Flow triptychs must stay fully readable: rendered as a contained <img>,
+  // never as a cropped background.
+  it('las cards de sectores y pre-venta muestran el flujo como imagen completa', async () => {
+    render(await LandingPage());
 
-    // The sectors and cash cards stay on the solid card background.
-    expect(sectores).not.toBeNull();
-    expect(sectores!.innerHTML).not.toContain('/img/');
-    expect(caja).not.toBeNull();
-    expect(caja!.innerHTML).not.toContain('/img/');
+    const section = document.getElementById('eventos')!;
+    const headings = Array.from(section.querySelectorAll('h3'));
+    const cardOf = (pattern: RegExp) =>
+      headings.find((h) => pattern.test(h.textContent ?? ''))?.closest('div[class*="rounded-xl"]');
+
+    for (const [pattern, src] of [
+      [/sectores|mesas/i, '/img/eventos-ubicaciones.jpg'],
+      [/pre-venta|anticipad/i, '/img/eventos-pre-venta.jpg'],
+    ] as const) {
+      const card = cardOf(pattern);
+      expect(card).not.toBeNull();
+      const img = card!.querySelector('img');
+      expect(img).not.toBeNull();
+      // next/image may route the src through its optimizer; match the asset.
+      expect(decodeURIComponent(img!.getAttribute('src') ?? '')).toContain(src);
+      expect(card!.innerHTML).not.toContain('bg-cover');
+    }
   });
 });
