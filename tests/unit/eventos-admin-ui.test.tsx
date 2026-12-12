@@ -22,6 +22,7 @@ vi.mock('next-auth/react', () => ({
 
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { EventLifecycleControl } from '@/components/admin/eventos/EventLifecycleControl';
+import { EventList } from '@/components/admin/eventos/EventList';
 
 describe('events admin navigation gate (EMG-8)', () => {
   beforeEach(() => {
@@ -128,5 +129,19 @@ describe('event lifecycle control (EMG-3)', () => {
       expect(refreshMock).toHaveBeenCalled();
     });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('event list empty state (EMG-2)', () => {
+  it('renders the empty state when the organizer has no events', () => {
+    // The empty state passes a lucide icon *component reference*; rendering it
+    // used to throw React error #31 (forwardRef object as a child).
+    render(<EventList events={[]} />);
+
+    expect(screen.getByText('No hay eventos')).toBeInTheDocument();
+    expect(
+      screen.getByText('Este organizador todavía no tiene eventos cargados.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /nuevo evento/i })).toBeInTheDocument();
   });
 });
