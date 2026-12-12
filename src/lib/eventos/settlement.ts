@@ -23,7 +23,11 @@ import { Prisma } from '@prisma/client';
  * delegate, `where`-only arguments, row-shaped returns.
  */
 
-export type SettlementErrorCode = 'CONTRACT_MISSING' | 'CONTRACT_INVALID';
+export type SettlementErrorCode =
+  | 'CONTRACT_MISSING'
+  | 'CONTRACT_INVALID'
+  | 'QUOTE_MISSING'
+  | 'QUOTE_INVALID';
 
 /**
  * Domain failure raised while computing the fee. The spec defines the fee as
@@ -43,6 +47,25 @@ export class SettlementError extends Error {
     this.name = 'SettlementError';
   }
 }
+
+/**
+ * Spanish domain texts for the two quote fee errors, verbatim from design
+ * D8's error-taxonomy table. The settlement route maps the thrown code to
+ * these title/message pairs with a 409 (exactly parallel to the existing
+ * contract mapping); `QUOTE_MISSING` has no thrower yet — the absence check
+ * lives at the settlement call site (task 2.2), while `computeQuotePlatformFee`
+ * receives the lines of an already-found quote row.
+ */
+export const QUOTE_ERROR_TEXT = {
+  QUOTE_MISSING: {
+    title: 'Presupuesto faltante',
+    message: 'El evento no tiene presupuesto para calcular la comisión',
+  },
+  QUOTE_INVALID: {
+    title: 'Presupuesto inválido',
+    message: 'El presupuesto no define importes válidos para calcular la comisión',
+  },
+} as const;
 
 /** The event's one contract row (`EventContract.eventId @unique`). */
 export interface ContractTerms {
@@ -187,6 +210,84 @@ export function computePlatformFee(
         `Unknown fee mode: ${String(contract.feeMode)}`
       );
   }
+}
+
+/** Exactly four legal line kinds, no fifth (design D1). */
+const QUOTE_LINE_KINDS = new Set<string>([
+  'TICKETING_BASE',
+  'TICKETING_PER_TICKET',
+  'POS_USER',
+  'EQUIPMENT',
+]);
+
+/**
+ * Row shape `computeQuotePlatformFee` reads — exactly what Prisma returns
+ * for `EventQuoteLine` (`kind` typed as `string` on purpose: the unknown-kind
+ * check below is defensive, the enum makes it unreachable).
+ */
+export interface QuoteLineRow {
+  kind: string;
+  quantity: number;
+  unitAmount: Prisma.Decimal | number | string;
+}
+
+/**
+ * Quote-based platform fee (task 2.1 / spec "Quote-based platform fee when
+ * the pricing flag is ON" / design D3) — the flag-ON counterpart of
+ * `computePlatformFee`, which stays byte-for-byte untouched as the flag-OFF
+ * rollback path.
+ *
+ * ```
+ * effectiveQty(line) = line.kind === 'TICKETING_PER_TICKET' ? ticketsIssued : line.quantity
+ * platformFee        = Σ over lines of unitAmount × effectiveQty
+ * ```
+ *
+ * EXACTNESS (D3): every line total is `unitAmount.mul(effectiveQty)` — an
+ * integer multiplier over a `Decimal` — summed with `.add`. No division, no
+ * percentage, no `Number()` conversion on money: `1500.50 × 37` is exactly
+ * `55518.50`, never a binary-float approximation.
+ *
+ * DERIVED QUANTITY (D2): `TICKETING_PER_TICKET` rows store `quantity = 0` as
+ * a documented placeholder; this function is the ONLY reader of quote
+ * quantities and never reads that kind's stored value — `ticketsIssued`
+ * (the single event-scoped count `computeSettlementTotals` already
+ * computes) substitutes for it, so the per-ticket fee cannot drift from the
+ * reconciled ticket count.
+ *
+ * VALIDATION (D3 / spec "Missing or invalid quote blocks settlement"): an
+ * empty line set, an unknown kind, a negative `unitAmount`, or
+ * `quantity < 1` on any non-per-ticket kind throws
+ * `SettlementError('QUOTE_INVALID')` with the D8 Spanish domain message.
+ * The helper receives the lines of a quote row that EXISTS — an absent row
+ * is `QUOTE_MISSING`, checked by the settlement call site (task 2.2), not
+ * here. Settlement never invents a default fee (proposal decision 8), and a
+ * zero-fee quote is legal: all-zero lines sum to `0` and settle normally.
+ */
+export function computeQuotePlatformFee(
+  lines: readonly QuoteLineRow[],
+  ticketsIssued: number
+): Prisma.Decimal {
+  if (lines.length === 0) {
+    throw new SettlementError('QUOTE_INVALID', QUOTE_ERROR_TEXT.QUOTE_INVALID.message);
+  }
+
+  let fee = new Prisma.Decimal(0);
+  for (const line of lines) {
+    if (!QUOTE_LINE_KINDS.has(line.kind)) {
+      throw new SettlementError('QUOTE_INVALID', QUOTE_ERROR_TEXT.QUOTE_INVALID.message);
+    }
+    const unitAmount = toDecimal(line.unitAmount);
+    if (unitAmount.isNegative()) {
+      throw new SettlementError('QUOTE_INVALID', QUOTE_ERROR_TEXT.QUOTE_INVALID.message);
+    }
+    const isPerTicket = line.kind === 'TICKETING_PER_TICKET';
+    const effectiveQty = isPerTicket ? ticketsIssued : line.quantity;
+    if (!isPerTicket && effectiveQty < 1) {
+      throw new SettlementError('QUOTE_INVALID', QUOTE_ERROR_TEXT.QUOTE_INVALID.message);
+    }
+    fee = fee.add(unitAmount.mul(effectiveQty));
+  }
+  return fee;
 }
 
 /**
