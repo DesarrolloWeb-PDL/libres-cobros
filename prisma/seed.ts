@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { hashSync } from 'bcryptjs';
-import { ensureEventsGateRow } from '../src/lib/eventos/gate-row';
+import { ensureEventsGateRow, ensureEventQuotePricingGateRow } from '../src/lib/eventos/gate-row';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -115,6 +115,18 @@ async function main() {
     console.log('Platform events gate created (events_enabled = false, off by default).');
   } else {
     console.log('Platform events gate already present; value left untouched.');
+  }
+
+  // Platform-level event quote pricing flag (design D4 / EMG-11), created OFF
+  // by default so rollback stays one toggle away, and left untouched when it
+  // already exists, so an operator's choice survives a re-seed.
+  const quotePricingOutcome = await ensureEventQuotePricingGateRow(prisma);
+  if (quotePricingOutcome === 'created') {
+    console.log(
+      'Platform event quote pricing gate created (event_quote_pricing_enabled = false, off by default).'
+    );
+  } else {
+    console.log('Platform event quote pricing gate already present; value left untouched.');
   }
 }
 
