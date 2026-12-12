@@ -23,6 +23,7 @@ import {
   UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,12 +107,21 @@ const features = [
   },
 ];
 
-const eventFeatures = [
+type EventFeature = {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  /** Optional photo background (renders with the navy scrim + white copy). */
+  photo?: string;
+};
+
+const eventFeatures: EventFeature[] = [
   {
     icon: Ticket,
     title: 'Entradas con QR',
     description:
       'Vendé entradas online con Mercado Pago o Stripe: el socio o visitante paga, recibe su entrada con código QR y entra con un escaneo. Sin app, sin planillas.',
+    photo: '/img/eventos-entradas.jpg',
   },
   {
     icon: Armchair,
@@ -124,6 +134,7 @@ const eventFeatures = [
     title: 'Cantina y barra bajo control',
     description:
       'Cargá el stock, vendé desde el celular en la barra y entregá los pedidos con entrega exacta. El inventario no se descontrola.',
+    photo: '/img/eventos-cantina.jpg',
   },
   {
     icon: Banknote,
@@ -293,34 +304,61 @@ export default async function LandingPage() {
         </section>
 
         {/* Eventos puntuales — new one-off events domain */}
-        <section id="eventos" className="py-16 px-6 border-t border-border bg-secondary scroll-mt-24">
-          <div className="max-w-5xl mx-auto">
-            <div className="text-center mb-12">
-              <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-4 py-1 font-mono text-xs font-medium uppercase tracking-[0.2em] text-accent">
+        <section id="eventos" className="border-t border-border scroll-mt-24">
+          {/* Festival photo band — cantina, merch and stage behind the pitch */}
+          <div className="relative overflow-hidden px-6 py-16 text-center">
+            <ParallaxBackdrop src="/img/landing-eventos.jpg" scrim="navy" />
+            <div className="relative z-10 mx-auto max-w-2xl">
+              <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/10 px-4 py-1 font-mono text-xs font-medium uppercase tracking-[0.2em] text-white">
                 Nuevo
               </span>
-              <h2 className="text-3xl sm:text-4xl font-heading font-extrabold tracking-tight">
+              <h2 className="text-3xl sm:text-4xl font-heading font-extrabold tracking-tight text-white">
                 Del club a la calle: festivales, cenas y torneos con entradas QR
               </h2>
-              <p className="mt-4 max-w-2xl mx-auto text-muted-foreground leading-relaxed">
+              <p className="mt-4 leading-relaxed text-white/85">
                 Vendé entradas, organizá sectores y mesas, atendé la cantina y cerrá la caja del
                 evento — todo en un sistema aparte de las cuotas, con su propio ingreso y su
                 propia liquidación.
               </p>
             </div>
+          </div>
+          <div className="bg-secondary px-6 py-16">
+            <div className="max-w-5xl mx-auto">
             <div className="grid gap-8 sm:grid-cols-2">
               {eventFeatures.map((feature) => {
                 const Icon = feature.icon;
                 return (
                   <div
                     key={feature.title}
-                    className="p-6 rounded-xl border border-border bg-card ring-1 ring-accent/30"
+                    className={`relative overflow-hidden p-6 rounded-xl border border-border ring-1 ring-accent/30${
+                      feature.photo ? '' : ' bg-card'
+                    }`}
                   >
-                    <div className="flex size-12 items-center justify-center rounded-lg bg-accent/10 mb-4">
-                      <Icon className="size-6 text-accent" />
+                    {feature.photo && (
+                      <>
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-cover bg-center"
+                          style={{ backgroundImage: `url(${feature.photo})` }}
+                        />
+                        <div aria-hidden="true" className="absolute inset-0 hero-scrim-navy" />
+                      </>
+                    )}
+                    <div className="relative z-10">
+                      <div className="flex size-12 items-center justify-center rounded-lg bg-accent/10 mb-4">
+                        <Icon className="size-6 text-accent" />
+                      </div>
+                      <h3
+                        className={`text-lg font-heading font-bold mb-2${feature.photo ? ' text-white' : ''}`}
+                      >
+                        {feature.title}
+                      </h3>
+                      <p
+                        className={`text-sm leading-relaxed${feature.photo ? ' text-white/85' : ' text-muted-foreground'}`}
+                      >
+                        {feature.description}
+                      </p>
                     </div>
-                    <h3 className="text-lg font-heading font-bold mb-2">{feature.title}</h3>
-                    <p className="text-sm text-muted-foreground leading-relaxed">{feature.description}</p>
                   </div>
                 );
               })}
@@ -331,6 +369,7 @@ export default async function LandingPage() {
                 registrá el tuyo y probalo →
               </Link>
             </p>
+            </div>
           </div>
         </section>
 
