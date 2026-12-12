@@ -2,7 +2,7 @@ import Stripe from 'stripe';
 
 function createStripeClient(secretKey: string): Stripe {
   return new Stripe(secretKey, {
-    apiVersion: '2026-07-29.dahlia',
+    apiVersion: '2026-10-28.endive',
     typescript: true,
   });
 }
@@ -26,7 +26,9 @@ export async function createStripeCheckoutSession(
   const stripe = createStripeClient(input.secretKey);
 
   const session = await stripe.checkout.sessions.create({
-    payment_method_types: ['card'],
+    // v23/endive: static `payment_method_types` is gone; the dynamic-eligibility
+    // filter keeps Checkout restricted to card.
+    allowed_payment_method_types: ['card'],
     line_items: [
       {
         price_data: {
