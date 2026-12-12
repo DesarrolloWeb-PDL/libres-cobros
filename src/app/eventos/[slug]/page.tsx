@@ -25,6 +25,7 @@ import {
   type PublicEventStatus,
 } from '@/lib/eventos/public-page';
 import { BuyFlow } from './buy-flow';
+import { OrderTickets } from './order-tickets';
 
 /**
  * Public event page (task 4.9 / design route table `/eventos/*`, buy flow
@@ -104,7 +105,10 @@ export async function generateMetadata({ params }: PublicEventPageProps): Promis
 
 export default async function PublicEventPage({ params, searchParams }: PublicEventPageProps) {
   const { slug } = await params;
-  const { checkout } = await searchParams;
+  const { checkout, order } = await searchParams;
+  // The gateway return URLs carry `&order=<id>` so the on-screen ticket panel
+  // can resolve the order (Path A); anything else is ignored.
+  const orderId = typeof order === 'string' && order.length > 0 ? order : null;
 
   const result = await loadPublicEventPage(slug, checkout);
   if (result.notFound) {
@@ -140,6 +144,14 @@ export default async function PublicEventPage({ params, searchParams }: PublicEv
             {BANNER_ICONS[banner.result]}
             <AlertDescription>{banner.message}</AlertDescription>
           </Alert>
+        )}
+
+        {/* On-screen QR ticket panel after the gateway return (Path A). */}
+        {orderId && (
+          <OrderTickets
+            orderId={orderId}
+            autoPoll={checkout === 'success' || checkout === 'pending'}
+          />
         )}
 
         {/* Dates and place */}
