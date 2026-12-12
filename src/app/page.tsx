@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import Image from 'next/image';
 import { Footer } from '@/components/Footer';
 import { Header } from '@/components/landing/Header';
 import { ParallaxBackdrop } from '@/components/landing/ParallaxBackdrop';
@@ -22,6 +23,8 @@ import {
   Users,
   UtensilsCrossed,
   Wallet,
+  ShoppingCart,
+  MonitorSmartphone,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -113,6 +116,8 @@ type EventFeature = {
   description: string;
   /** Optional photo background (renders with the navy scrim + white copy). */
   photo?: string;
+  /** Optional flow triptych, rendered fully readable inside the card. */
+  flow?: string;
 };
 
 const eventFeatures: EventFeature[] = [
@@ -128,6 +133,14 @@ const eventFeatures: EventFeature[] = [
     title: 'Sectores, mesas y asientos',
     description:
       'Organizá el espacio como quieras: canchas, sectores, mesas numeradas o butacas. Cada asiento se vende una sola vez, sin dobles reservas.',
+    flow: '/img/eventos-ubicaciones.jpg',
+  },
+  {
+    icon: ShoppingCart,
+    title: 'Pre-venta y compras anticipadas',
+    description:
+      'Publicá tu catálogo antes del evento: combos de cantina, merchandising o lo que quieras. Tu público compra online y retira con voucher QR, sin hacer fila.',
+    flow: '/img/eventos-pre-venta.jpg',
   },
   {
     icon: UtensilsCrossed,
@@ -137,10 +150,18 @@ const eventFeatures: EventFeature[] = [
     photo: '/img/eventos-cantina.jpg',
   },
   {
+    icon: MonitorSmartphone,
+    title: 'Tótem de autoservicio',
+    description:
+      'Puntos de venta sin cola: el asistente elige en pantalla, paga con QR y retira su pedido. Funciona en tótems y en cualquier pantalla del predio.',
+    photo: '/img/eventos-totem.jpg',
+  },
+  {
     icon: Banknote,
     title: 'Caja cerrada, plata clara',
     description:
       'Sesiones de caja con arqueo y liquidación al cierre del evento: cuánto entró, cuánto se vendió y qué le corresponde al organizador.',
+    photo: '/img/eventos-pto-venta.jpg',
   },
 ];
 
@@ -358,6 +379,15 @@ export default async function LandingPage() {
                       >
                         {feature.description}
                       </p>
+                      {feature.flow && (
+                        <Image
+                          src={feature.flow}
+                          alt={`Ejemplo de ${feature.title.toLowerCase()}`}
+                          width={1200}
+                          height={675}
+                          className="mt-4 w-full rounded-lg border border-border/60"
+                        />
+                      )}
                     </div>
                   </div>
                 );
