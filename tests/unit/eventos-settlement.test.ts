@@ -47,7 +47,10 @@ import { POST as settle } from '@/app/api/eventos/[id]/settlement/route';
 import {
   SettlementError,
   computePlatformFee,
+  computeQuotePlatformFee,
   computeSettlementTotals,
+  QUOTE_ERROR_TEXT,
+  type QuoteLineRow,
 } from '@/lib/eventos/settlement';
 
 const EVENT_ID = 'e1';
@@ -945,5 +948,160 @@ describe('7.1 totals are derived solely from that event’s records', () => {
     expect(mockPrisma.eventSettlement.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { eventId: EVENT_ID } })
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2.1 (PR2) — quote-based platform fee: pure Decimal line math (design D3),
+// spec SET-7 / SET-8. No DB, no mocks: these cases drive the helper alone.
+// Every amount assertion goes through `Decimal.toString()`/`toFixed(2)`/`eq`
+// — never `toBeCloseTo` (floating-point comparison would hide drift).
+// ---------------------------------------------------------------------------
+describe('2.1 quote platform fee from line items (spec SET-7, design D3)', () => {
+  function line(kind: string, quantity: number, unitAmount: string): QuoteLineRow {
+    return { kind, quantity, unitAmount: dec(unitAmount) };
+  }
+
+  /** Returns the caught SettlementError, or fails the test if nothing threw. */
+  function captureQuoteError(fn: () => unknown): SettlementError {
+    try {
+      fn();
+    } catch (error) {
+      expect(error).toBeInstanceOf(SettlementError);
+      return error as SettlementError;
+    }
+    throw new Error('expected computeQuotePlatformFee to throw QUOTE_INVALID');
+  }
+
+  it('sums the four kinds exactly: 1×30000 + 37×1500.50 + 2×20000 + 3×15000 = 170,518.50', () => {
+    const lines = [
+      line('TICKETING_BASE', 1, '30000'),
+      line('TICKETING_PER_TICKET', 0, '1500.50'), // stored 0 placeholder
+      line('POS_USER', 2, '20000'),
+      line('EQUIPMENT', 3, '15000'),
+    ];
+
+    const fee = computeQuotePlatformFee(lines, 37);
+
+    // Decimal string first (the spec's exact 170,518.50), never a float compare.
+    expect(fee.toString()).toBe('170518.5');
+    expect(fee.toFixed(2)).toBe('170518.50');
+    expect(fee.eq(dec('170518.50'))).toBe(true);
+  });
+
+  it('bills 1500.50 × 37 = 55518.50 exactly (Decimal string, never toBeCloseTo)', () => {
+    const fee = computeQuotePlatformFee(
+      [line('TICKETING_PER_TICKET', 0, '1500.50')],
+      37
+    );
+
+    expect(fee.toString()).toBe('55518.5');
+    expect(fee.toFixed(2)).toBe('55518.50');
+    expect(fee.eq(dec('55518.50'))).toBe(true);
+  });
+
+  it('overrides the stored 0 placeholder on TICKETING_PER_TICKET with ticketsIssued', () => {
+    // The stored quantity of the per-ticket kind is a load-bearing 0
+    // placeholder (D2): reading it would bill zero instead of the 5 tickets.
+    const fee = computeQuotePlatformFee(
+      [line('TICKETING_PER_TICKET', 0, '10')],
+      5
+    );
+
+    expect(fee.toString()).toBe('50');
+  });
+
+  it('sums multiple lines of the same kind in exact Decimal without drift', () => {
+    // Float arithmetic would give 2592.3599999999997 (1234.56 + 678.90 × 2).
+    const fee = computeQuotePlatformFee(
+      [line('EQUIPMENT', 1, '1234.56'), line('EQUIPMENT', 2, '678.90')],
+      0
+    );
+
+    expect(fee.toString()).toBe('2592.36');
+    expect(fee.eq(dec('2592.36'))).toBe(true);
+  });
+
+  it('keeps 0.1-style amounts exact where binary floating point drifts', () => {
+    // Float: 0.1 × 3 = 0.30000000000000004 and 0.1 + 0.2 = 0.30000000000000004.
+    const multiplied = computeQuotePlatformFee(
+      [line('EQUIPMENT', 3, '0.1')],
+      0
+    );
+    const summed = computeQuotePlatformFee(
+      [line('POS_USER', 1, '0.1'), line('EQUIPMENT', 1, '0.2')],
+      0
+    );
+
+    expect(multiplied.toString()).toBe('0.3');
+    expect(summed.toString()).toBe('0.3');
+  });
+
+  it('accepts a zero-fee quote: all-zero lines contribute 0 and never block', () => {
+    const fee = computeQuotePlatformFee(
+      [
+        line('TICKETING_BASE', 1, '0'),
+        line('TICKETING_PER_TICKET', 0, '0'),
+        line('POS_USER', 1, '0'),
+        line('EQUIPMENT', 2, '0'),
+      ],
+      37
+    );
+
+    expect(fee.toString()).toBe('0');
+    expect(fee.isZero()).toBe(true);
+  });
+
+  it('rejects an empty line set with QUOTE_INVALID', () => {
+    const error = captureQuoteError(() => computeQuotePlatformFee([], 37));
+
+    expect(error.code).toBe('QUOTE_INVALID');
+  });
+
+  it('rejects an unknown kind with QUOTE_INVALID (connectivity is never priced)', () => {
+    const error = captureQuoteError(() =>
+      computeQuotePlatformFee([line('CONNECTIVITY', 1, '100')], 0)
+    );
+
+    expect(error.code).toBe('QUOTE_INVALID');
+  });
+
+  it('rejects a negative unitAmount with QUOTE_INVALID', () => {
+    const error = captureQuoteError(() =>
+      computeQuotePlatformFee([line('POS_USER', 1, '-50')], 0)
+    );
+
+    expect(error.code).toBe('QUOTE_INVALID');
+  });
+
+  it('rejects quantity < 1 on any non-per-ticket kind with QUOTE_INVALID', () => {
+    expect(captureQuoteError(() => computeQuotePlatformFee([line('POS_USER', 0, '100')], 0)).code)
+      .toBe('QUOTE_INVALID');
+    expect(
+      captureQuoteError(() => computeQuotePlatformFee([line('EQUIPMENT', -1, '100')], 0)).code
+    ).toBe('QUOTE_INVALID');
+    // quantity 0 is LEGAL on the per-ticket kind (the placeholder) — only
+    // non-per-ticket kinds enforce `quantity >= 1`.
+    expect(computeQuotePlatformFee([line('TICKETING_PER_TICKET', 0, '100')], 0).isZero()).toBe(
+      true
+    );
+  });
+
+  it('carries the D8 Spanish domain messages and titles for both quote codes', () => {
+    const error = captureQuoteError(() => computeQuotePlatformFee([], 0));
+    expect(error.message).toBe(
+      'El presupuesto no define importes válidos para calcular la comisión'
+    );
+
+    // QUOTE_MISSING has no thrower until the settlement call site (PR3);
+    // its D8 text ships now so the route mapping shares one source.
+    expect(QUOTE_ERROR_TEXT.QUOTE_MISSING).toEqual({
+      title: 'Presupuesto faltante',
+      message: 'El evento no tiene presupuesto para calcular la comisión',
+    });
+    expect(QUOTE_ERROR_TEXT.QUOTE_INVALID).toEqual({
+      title: 'Presupuesto inválido',
+      message: 'El presupuesto no define importes válidos para calcular la comisión',
+    });
   });
 });
