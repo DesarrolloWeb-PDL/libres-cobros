@@ -20,8 +20,14 @@
 - [x] Tests: `tests/unit/eventos-settlement.test.ts` extended (+7, mocked-Prisma) — flag ON fee from quote lines with a contract present (contract `findUnique` never called; `1×30000 + 37×1500.50 = 85518.5` exact), `QUOTE_MISSING` 409 with `create` never called and no transition (event still `CLOSED`), `QUOTE_INVALID` 409 with nothing written, absent flag row → contract path (quote never read), non-`'true'` row → contract path (fail-closed both ways), exactly ONE `event_quote_pricing_enabled` read per settlement pinned to `clubId: null` (the guard's `events_enabled` read is a separate key), the fixture's second-event quote (`foreignNoise`) never leaks into either path, `$queryRaw` lock mocked and asserted issued once with `FOR UPDATE` for this event BEFORE the flag read, total reads, quote read, insert, and transition. The `siteConfig.findFirst` mock now dispatches per `where.key` so every pre-existing contract-path case passes unmodified. `tests/unit/eventos-settlement-isolation.test.ts` passes unchanged.
 - [x] Verification: focused `npx vitest run tests/unit/eventos-settlement.test.ts tests/unit/eventos-settlement-isolation.test.ts` 45/45; full `npx vitest run` 900 passed / 5 skipped (baseline 893 after PR2, +7 new, zero failures); `npx tsc --noEmit` exit 0; `npx eslint` on the four touched files exit 0. Note: task 2.3's remaining verify (snapshot test — settled `platformFee` survives later quote-edit attempts and flag toggles) is NOT covered here; the lock itself landed with this slice.
 
+## PR4 — Phase 3: Quote API (feat/eventos-pricing-pr4-quote-api)
+
+- [x] 3.1 `src/types/eventos.ts` — additive `QuoteLineSchema` + `QuoteUpsertSchema`: four line kinds only, `TICKETING_BASE` quantity forced to 1, per-ticket quantity ignored server-side (stored 0 placeholder), `quantity >= 1` elsewhere, client-supplied totals rejected.
+- [x] 3.2 `src/app/api/eventos/[id]/quote/route.ts` — GET (deterministic line order) + PUT mirroring the contract route (`requireOwnedEvent`, `apiSuccess`/`apiError`); replace-all line write (`deleteMany` + `createMany`) inside ONE transaction whose FIRST statement is `lockEventRow`; 409 `QUOTE_LOCKED` (D8 Spanish text) once the event is `SETTLED`, rejected before validation and before any write.
+- [x] Tests: `tests/unit/eventos-quote-api.test.ts` — 25 mocked-Prisma cases (contract-route parity, replace-all semantics, pre-entry while the flag is OFF, `QUOTE_LOCKED`, rejected kinds/quantities/amounts/client totals, lock-first ordering, `foreignNoise` isolation).
+- [x] Verification: focused 25/25; full suite 925 passed / 5 skipped (900 baseline + 25); `tsc --noEmit` clean; eslint clean.
+
 ## Remaining (per tasks.md)
 
-- PR4 Phase 3: quote API `GET/PUT /api/eventos/[id]/quote`.
 - PR5 Phase 4a: `EventQuotePanel`.
 - PR6 Phase 4b+5+6: detail-page wiring, site-config flag registration, verification & regression sweep. (Includes task 2.3's remaining verify: the settlement-snapshot snapshot test; the D5 lock itself shipped in PR3.)
