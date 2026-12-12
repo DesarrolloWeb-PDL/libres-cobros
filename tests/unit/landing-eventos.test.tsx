@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 vi.mock('@/lib/saas-plans', () => ({
   getActiveLandingPlans: vi.fn().mockResolvedValue([]),
@@ -48,5 +50,18 @@ describe('Landing — sección de eventos', () => {
     const navLink = screen.getAllByRole('link', { name: 'Eventos' });
     expect(navLink.length).toBeGreaterThan(0);
     expect(navLink[0]).toHaveAttribute('href', '#eventos');
+  });
+
+  it('muestra la banda de foto del festival detrás del encabezado de eventos', async () => {
+    render(await LandingPage());
+
+    const section = document.getElementById('eventos')!;
+    const backdrop = section.querySelector('div[aria-hidden="true"]');
+    expect(backdrop).not.toBeNull();
+    expect(backdrop?.innerHTML).toContain('/img/landing-eventos.jpg');
+  });
+
+  it('la imagen de la banda existe en public/img', () => {
+    expect(existsSync(resolve(process.cwd(), 'public/img/landing-eventos.jpg'))).toBe(true);
   });
 });
