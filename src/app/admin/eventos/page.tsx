@@ -1,5 +1,7 @@
 import { cookies } from 'next/headers';
+import { Ticket } from 'lucide-react';
 import { adminFetch } from '@/lib/admin-fetch';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { EventList } from '@/components/admin/eventos/EventList';
 import { OrganizerSelector } from '@/components/admin/eventos/OrganizerSelector';
 import { ORGANIZER_COOKIE } from '@/components/admin/eventos/constants';
@@ -41,12 +43,11 @@ export default async function EventosPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Eventos</h1>
-        <p className="text-sm sm:text-base text-muted-foreground">
-          Gestión de eventos puntuales del organizador seleccionado.
-        </p>
-      </div>
+      <AdminPageHeader
+        icon={Ticket}
+        title="Eventos"
+        description="Gestión de eventos puntuales del organizador seleccionado."
+      />
 
       <OrganizerSelector organizers={organizers} selectedId={activeOrganizer?.id ?? null} />
 
