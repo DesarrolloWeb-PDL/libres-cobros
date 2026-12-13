@@ -78,16 +78,20 @@ describe('Landing — sección de eventos', () => {
     }
   });
 
-  it('las cards de fotos usan la imagen de fondo con scrim', async () => {
+  // User requirement: every card is a full-cover photo tile — the image
+  // covers the card completely and the copy sits on the navy bottom scrim.
+  it('las 6 cards usan su imagen como fondo a sangre completa', async () => {
     render(await LandingPage());
 
     const section = document.getElementById('eventos')!;
     const headings = Array.from(section.querySelectorAll('h3'));
     const cardOf = (pattern: RegExp) =>
-      headings.find((h) => pattern.test(h.textContent ?? ''))?.closest('div[class*="rounded-xl"]');
+      headings.find((h) => pattern.test(h.textContent ?? ''))?.closest('div[class*="rounded-2xl"]');
 
     for (const [pattern, src] of [
+      [/pre-venta|anticipad/i, '/img/eventos-pre-venta.jpg'],
       [/entradas/i, '/img/eventos-entradas.jpg'],
+      [/sectores|mesas/i, '/img/eventos-ubicaciones.jpg'],
       [/cantina/i, '/img/eventos-cantina.jpg'],
       [/t[oó]tem/i, '/img/eventos-totem.jpg'],
       [/caja/i, '/img/eventos-pto-venta.jpg'],
@@ -96,55 +100,26 @@ describe('Landing — sección de eventos', () => {
       expect(card).not.toBeNull();
       expect(card!.innerHTML).toContain(src);
       expect(card!.innerHTML).toContain('bg-cover');
+      // The image is a background that covers the whole card, not an
+      // embedded image inside it.
+      expect(card!.querySelector('img')).toBeNull();
     }
   });
 
-  // Flow triptychs must stay fully readable: rendered as a contained <img>,
-  // never as a cropped background.
-  it('las cards de sectores y pre-venta muestran el flujo como imagen completa', async () => {
+  // The six services keep the event's sequence: the grid reads left to right
+  // from pre-sale to closing.
+  it('ordena las cards por el ciclo de vida del evento', async () => {
     render(await LandingPage());
 
     const section = document.getElementById('eventos')!;
-    const headings = Array.from(section.querySelectorAll('h3'));
-    const cardOf = (pattern: RegExp) =>
-      headings.find((h) => pattern.test(h.textContent ?? ''))?.closest('div[class*="rounded-xl"]');
-
-    for (const [pattern, src] of [
-      [/sectores|mesas/i, '/img/eventos-ubicaciones.jpg'],
-      [/pre-venta|anticipad/i, '/img/eventos-pre-venta.jpg'],
-    ] as const) {
-      const card = cardOf(pattern);
-      expect(card).not.toBeNull();
-      const img = card!.querySelector('img');
-      expect(img).not.toBeNull();
-      // next/image may route the src through its optimizer; match the asset.
-      expect(decodeURIComponent(img!.getAttribute('src') ?? '')).toContain(src);
-      expect(card!.innerHTML).not.toContain('bg-cover');
-    }
-  });
-
-  // The six services are phases of an event's life — the section's one
-  // organizing structure. Card order follows the real-world sequence.
-  it('ordena las cards por fase del evento (antes / durante / cierre)', async () => {
-    render(await LandingPage());
-
-    const eventos = document.getElementById('eventos')!;
-    const phases = Array.from(eventos.querySelectorAll('section[aria-label]'));
-    expect(phases.map((p) => p.getAttribute('aria-label'))).toEqual([
-      'Antes del evento',
-      'Durante el evento',
-      'Al cerrar el evento',
+    const titles = Array.from(section.querySelectorAll('h3')).map((h) => h.textContent ?? '');
+    expect(titles).toEqual([
+      'Pre-venta y compras anticipadas',
+      'Entradas con QR',
+      'Sectores, mesas y asientos',
+      'Cantina y barra bajo control',
+      'Tótem de autoservicio',
+      'Caja cerrada, plata clara',
     ]);
-
-    const titles = (el: Element) =>
-      Array.from(el.querySelectorAll('h3'))
-        .map((h) => h.textContent ?? '')
-        .join(' | ');
-    expect(titles(phases[0])).toMatch(/pre-venta/i);
-    expect(titles(phases[0])).toMatch(/entradas/i);
-    expect(titles(phases[0])).toMatch(/sectores/i);
-    expect(titles(phases[1])).toMatch(/cantina/i);
-    expect(titles(phases[1])).toMatch(/tótem/i);
-    expect(titles(phases[2])).toMatch(/caja/i);
   });
 });
