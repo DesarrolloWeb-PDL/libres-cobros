@@ -9,23 +9,16 @@ import { commitments } from '@/lib/pricing-commitments';
 import { getActiveLandingPlans, type LandingPlan } from '@/lib/saas-plans';
 import {
   ArrowRight,
-  Armchair,
-  Banknote,
   BellRing,
   Building2,
   CreditCard,
   Percent,
   Receipt,
   Settings,
-  Ticket,
   UserPlus,
   Users,
-  UtensilsCrossed,
   Wallet,
-  ShoppingCart,
-  MonitorSmartphone,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,10 +103,9 @@ const features = [
 ];
 
 type EventFeature = {
-  icon: LucideIcon;
   title: string;
   description: string;
-  /** Full-cover card image (the card is a photo tile; copy sits on the scrim). */
+  /** Full-cover card image (the card is a photo tile; copy floats on glass). */
   image: string;
 };
 
@@ -123,42 +115,36 @@ type EventFeature = {
  */
 const eventFeatures: EventFeature[] = [
   {
-    icon: ShoppingCart,
     title: 'Pre-venta y compras anticipadas',
     description:
       'Publicá tu catálogo antes del evento: combos de cantina, merchandising o lo que quieras. Tu público compra online y retira con voucher QR, sin hacer fila.',
     image: '/img/eventos-pre-venta.jpg',
   },
   {
-    icon: Ticket,
     title: 'Entradas con QR',
     description:
       'Vendé entradas online con Mercado Pago o Stripe: el socio o visitante paga, recibe su entrada con código QR y entra con un escaneo. Sin app, sin planillas.',
     image: '/img/eventos-entradas.jpg',
   },
   {
-    icon: Armchair,
     title: 'Sectores, mesas y asientos',
     description:
       'Organizá el espacio como quieras: canchas, sectores, mesas numeradas o butacas. Cada asiento se vende una sola vez, sin dobles reservas.',
     image: '/img/eventos-ubicaciones.jpg',
   },
   {
-    icon: UtensilsCrossed,
     title: 'Cantina y barra bajo control',
     description:
       'Cargá el stock, vendé desde el celular en la barra y entregá los pedidos con entrega exacta. El inventario no se descontrola.',
     image: '/img/eventos-cantina.jpg',
   },
   {
-    icon: MonitorSmartphone,
     title: 'Tótem de autoservicio',
     description:
       'Puntos de venta sin cola: el asistente elige en pantalla, paga con QR y retira su pedido. Funciona en tótems y en cualquier pantalla del predio.',
     image: '/img/eventos-totem.jpg',
   },
   {
-    icon: Banknote,
     title: 'Caja cerrada, plata clara',
     description:
       'Sesiones de caja con arqueo y liquidación al cierre del evento: cuánto entró, cuánto se vendió y qué le corresponde al organizador.',
@@ -351,7 +337,6 @@ export default async function LandingPage() {
                   panel so the reference art stays visible. */}
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {eventFeatures.map((feature) => {
-                  const Icon = feature.icon;
                   return (
                     <div
                       key={feature.title}
@@ -362,15 +347,12 @@ export default async function LandingPage() {
                         className="absolute inset-0 -z-10 bg-cover bg-center"
                         style={{ backgroundImage: `url(${feature.image})` }}
                       />
-                      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[#001a40]/25" />
-                      <div className="m-4 rounded-xl bg-[#001a40]/75 p-4 backdrop-blur-md">
-                        <div className="mb-2.5 flex size-10 items-center justify-center rounded-lg bg-white/20">
-                          <Icon className="size-5 text-white" />
-                        </div>
-                        <h3 className="mb-1 text-lg font-heading font-bold text-white">
+                      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[#001a40]/15" />
+                      <div className="m-4 rounded-xl bg-[#001a40]/50 p-4 shadow-xl backdrop-blur-md">
+                        <h3 className="mb-1 text-lg font-heading font-bold text-white [text-shadow:0_1px_10px_rgba(0,26,64,0.9)]">
                           {feature.title}
                         </h3>
-                        <p className="text-sm leading-relaxed text-white/90">
+                        <p className="text-sm leading-relaxed text-white [text-shadow:0_1px_8px_rgba(0,26,64,0.9)]">
                           {feature.description}
                         </p>
                       </div>
