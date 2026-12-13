@@ -1362,3 +1362,79 @@ describe('2.2 settlement fee source behind the pricing flag (spec SET-7/SET-8, d
     expect(lockOrder).toBeLessThan(mockPrisma.event.updateMany.mock.invocationCallOrder[0]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 2.3 (PR6) — the settlement SNAPSHOT half of spec SET-9 (design D5): the
+// `EventSettlement.platformFee` written at settle time is stored history.
+// A later quote edit (or a flag flip) must never recompute or rewrite it, and
+// a repeated settle must be idempotent — no second transaction, no second
+// insert. The lock half of 2.3 shipped with PR3 (the `$queryRaw` ordering
+// case above).
+// ---------------------------------------------------------------------------
+describe('2.3 settlement snapshot survives quote edits and flag toggles (spec SET-9)', () => {
+  it('keeps the stored platformFee after the flag flips and the quote lines change', async () => {
+    // Settle with the pricing flag ON: fee = 1×30000 + 37×1500.50 = 85518.50.
+    eventRow('CLOSED');
+    pricingFlagOn();
+    db.tickets = Array.from({ length: 37 }, () => ({ eventId: EVENT_ID }));
+    db.orders = [
+      {
+        id: 'oa-1',
+        eventId: EVENT_ID,
+        status: 'PAID',
+        gateway: 'STRIPE',
+        total: dec('100000'),
+      },
+    ];
+    db.quotes.push({
+      eventId: EVENT_ID,
+      lines: [
+        { kind: 'TICKETING_BASE', quantity: 1, unitAmount: dec('30000') },
+        { kind: 'TICKETING_PER_TICKET', quantity: 0, unitAmount: dec('1500.50') },
+      ],
+    });
+
+    const first = await settle(request(), withParams(EVENT_ID));
+    expect(first.status).toBe(200);
+    expect(((await first.json()).data as { platformFee: string }).platformFee).toBe(
+      '85518.5'
+    );
+    expect((settlementRow!.platformFee as Prisma.Decimal).toString()).toBe('85518.5');
+
+    const quoteReads = mockPrisma.eventQuote.findUnique.mock.calls.length;
+    const inserts = mockPrisma.eventSettlement.create.mock.calls.length;
+    const transitions = mockPrisma.event.updateMany.mock.calls.length;
+    expect(inserts).toBe(1);
+
+    // Post-settlement world: the operator flips the flag OFF and edits the
+    // quote lines to something wildly different. Neither may touch the row.
+    pricingFlagRow = { value: 'false' };
+    db.quotes[db.quotes.length - 1].lines = [
+      { kind: 'EQUIPMENT', quantity: 9, unitAmount: dec('999999') },
+    ];
+
+    // Attempt 2 (real post-settle state): status SETTLED is refused by guard
+    // (1) before any read runs.
+    eventRow('SETTLED');
+    const second = await settle(request(), withParams(EVENT_ID));
+    expect(second.status).toBe(409);
+    expect((await second.json()).code).toBe('EVENT_NOT_CLOSED');
+
+    // Attempt 3: even reading the event as CLOSED, the existing settlement
+    // row makes the settle idempotent at guard (3) — before the transaction.
+    eventRow('CLOSED');
+    mockPrisma.eventSettlement.findUnique.mockResolvedValue({ id: 'set-1' });
+    const third = await settle(request(), withParams(EVENT_ID));
+    expect(third.status).toBe(409);
+    expect((await third.json()).code).toBe('SETTLEMENT_ALREADY_EXISTS');
+
+    // No recompute (quote read count unchanged), no second write (insert and
+    // transition counts unchanged), and the captured create payload still
+    // carries the original quote-based fee.
+    expect(mockPrisma.eventQuote.findUnique).toHaveBeenCalledTimes(quoteReads);
+    expect(mockPrisma.eventSettlement.create).toHaveBeenCalledTimes(inserts);
+    expect(mockPrisma.event.updateMany).toHaveBeenCalledTimes(transitions);
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect((settlementRow!.platformFee as Prisma.Decimal).toString()).toBe('85518.5');
+  });
+});

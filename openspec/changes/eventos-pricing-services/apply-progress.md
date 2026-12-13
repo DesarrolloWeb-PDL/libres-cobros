@@ -34,7 +34,49 @@
 - [x] Verification: focused `npx vitest run tests/unit/eventos-admin-ui.test.tsx` 12/12; full `npx vitest run` 930 passed / 5 skipped (925 baseline after PR4, +5 new, zero failures); `npx tsc --noEmit` exit 0; `npx eslint` on the three touched files exit 0.
 - [x] **`size:exception` (maintainer-approved for this run):** the slice exceeds the ~385-line forecast / 400-line review budget because the Verify line demands exhaustive tests for every panel behavior; kept as ONE work unit so no behavior's code is split from its tests (work-unit-commits rule: budget is not code-golf).
 
+## PR6 — Phase 4b+5+6: Page swap + flag registration + verification (feat/eventos-pricing-pr6-wiring)
+
+Branch note: this branch was cut at the PR4 merge while the PR6 page edits already import `EventQuotePanel` (PR5, unmerged). Fast-forwarded `feat/eventos-pricing-pr5-quote-panel` (`fac02b2`, parent = branch tip) into this branch first — no conflicts, working-tree edits preserved — so the chain PR5 → PR6 holds.
+
+- [x] 4.2 `src/app/admin/eventos/[id]/page.tsx` — server-side `isEventQuotePricingEnabled()` read (single read per render): ON → section heading *"Presupuesto por evento"* + `EventQuotePanel` with the quote fetched via `adminFetch('/api/eventos/[id]/quote?organizerId=')`; OFF → the untouched *"Contrato"* branch with `EventContractPanel` exactly as before (rollback stays byte-for-byte).
+- [x] 5.1 `src/app/api/admin/site-config/route.ts` — `event_quote_pricing_enabled` registered in `CONFIG_KEYS` + `PLATFORM_ONLY_KEYS` + description map *"Habilita el presupuesto por evento como fuente de la comisión de plataforma"*; GET auto-creates it with `''` (= OFF, fail-closed by the same reader); `events_enabled` still absent from the UI. **Fix applied in this slice:** the pre-existing edit had placed the key in `INSTITUTION_ONLY_KEYS` instead of `CONFIG_KEYS`, so a SUPER_ADMIN toggle was rejected twice over (the `CONFIG_KEYS` membership gate runs first with 400 `VALIDATION_ERROR`, and the platform-scope branch then rejects any `INSTITUTION_ONLY_KEYS` member with 400 *"Clave fuera de alcance"*). Moved to `CONFIG_KEYS`; the derived `PLATFORM_SCOPE_KEYS`/`INSTITUTION_SCOPE_KEYS` then scope it correctly both ways.
+- [x] 2.3 snapshot half (lock half shipped in PR3) — `tests/unit/eventos-settlement.test.ts` +1: settle with the flag ON (fee `1×30000 + 37×1500.50 = 85518.50`), then flip the flag OFF and rewrite the quote lines to a wildly different amount; attempt 2 (event `SETTLED`) → 409 `EVENT_NOT_CLOSED`, attempt 3 (existing settlement row) → 409 `SETTLEMENT_ALREADY_EXISTS`, and `$transaction` / `eventSettlement.create` / `event.updateMany` / quote-read counts stay at their post-first-settle values with the captured `create` payload still holding `85518.5`.
+- [x] Tests: `tests/unit/eventos-admin-ui.test.tsx` +2 — the detail page rendered by awaiting the server component (the `AdminDashboardPage.test.tsx` pattern) with spy wrappers that delegate to the real panels (so the PR5 describe keeps rendering the actual `EventQuotePanel`): flag ON → *"Presupuesto por evento"* + quote panel mounted + contract panel absent + quote URL fetched; flag OFF → *"Contrato"* + contract panel mounted + quote panel absent + quote URL never fetched. New `tests/unit/site-config-pricing-flag.test.ts` +5 — platform listing with description, absent row surfaces as `''` (= OFF), **Toggle mutates no data** (every `event`/`eventQuote`/`eventQuoteLine`/`eventContract`/`eventSettlement` write delegate asserted never called), OFF write through the update path, institution-scope toggle rejected 400.
+
+### 6.1 isolation sweep — recorded evidence (any hit would block; all zero)
+
+| Check | Command | Observed |
+|-------|---------|----------|
+| FKs `EventQuote`/`EventQuoteLine` → `Member\|Plan\|Fee\|Payment` | print both model blocks from `prisma/schema.prisma`, grep `Member\|Plan\|Fee\|Payment` | **ZERO HITS** — only `event Event @relation`, `quote EventQuote @relation`, `lines EventQuoteLine[]` |
+| `Float` in the change diff | `git diff master` (PR5 commit + PR6 working tree) grep `Float` | **ZERO HITS** |
+| `Float` in the new models | grep the two model blocks | **ZERO HITS** (schema-wide `Float` hits at lines 26…488 are pre-existing legacy recurring-money columns, untouched by this change) |
+| `computePlatformFee` + contract route byte-identical | `git diff master -- src/lib/eventos/settlement.ts src/app/api/eventos/[id]/contract/route.ts` | empty output — byte-identical to master |
+| `MonthlyClosing`/`Commission`/morosidad/`kpis` added under event code | added lines of `git diff master` grep (case-insensitive) | **ZERO HITS** |
+| `lineTotal`/`total` column in the schema | grep the two model blocks for `lineTotal\|total` | only the design comment *"No `lineTotal`/`total` column BY DESIGN"* — no column exists |
+
+### 6.2 verification — exact results
+
+- `npx vitest run tests/unit/eventos-admin-ui.test.tsx tests/unit/eventos-settlement.test.ts tests/unit/site-config-arca.test.ts tests/unit/site-config-pricing-flag.test.ts` → **74 passed (4 files), 0 failed**
+- `npx vitest run` → **938 passed / 5 skipped (77 files passed, 1 skipped), 0 failed** (baseline after PR5: 930 passed / 5 skipped; +8 new = 2 page + 1 snapshot + 5 site-config-flag; pre-existing tests unmodified)
+- `npx tsc --noEmit` → exit 0
+- `npx eslint` on the six touched files (`eventos-admin-ui.test.tsx`, `site-config-pricing-flag.test.ts`, `eventos-settlement.test.ts`, `site-config/route.ts`, `eventos/[id]/page.tsx`, `gate.ts`) → exit 0
+- `npm run build` → exit 0
+
+### 6.3 rollout checklist — proposal's 7 success criteria with test evidence
+
+| # | Success criterion | Evidence |
+|---|-------------------|----------|
+| 1 | One quote per event, four line kinds, connectivity never priced | `eventos-quote-api.test.ts` (25: replace-all keeps one quote, `eventId @unique`) + `eventos-admin-ui.test.tsx` PR5 describe (four kind groups, zero `option` roles) |
+| 2 | Flag ON: `platformFee = Σ (quantity × unitAmount)` exact in `Decimal`, per-ticket qty from actual tickets | `eventos-settlement.test.ts` 2.1 (`170518.50`, `55518.50` via Decimal strings) + 2.2 flag-ON case (`85518.5`, contract never read) |
+| 3 | Quoteless event → 409 `QUOTE_MISSING`, nothing written | 2.2: `create` never called, no transition, event still `CLOSED` |
+| 4 | Edits after `SETTLED` rejected; `platformFee` cannot drift | quote route `QUOTE_LOCKED` 409 (PR4) + **2.3 snapshot test (this slice)**: flag flip + quote rewrite leave the stored `85518.5` untouched, second settle idempotent |
+| 5 | Flag OFF behaves byte-for-byte as today | untouched contract-path cases green unmodified (7.1/7.4, `eventos-settlement-isolation.test.ts`, `eventos-gate.test.ts`) + page flag-OFF test + toggle-OFF write test |
+| 6 | Zero FKs `Event*` → `Member\|Plan\|Fee\|Payment`; no event amount reaches `MonthlyClosing`/`Commission`/morosidad/KPIs | 6.1 sweep above (all zero) |
+| 7 | Testing fully fictional — no credentials, gateway calls, or money movement | every suite uses mocked Prisma / in-memory fixtures / `NextRequest`; no network or money path executed |
+
+Deployment-time actions for the maintainer (cannot be automated in tests): operators pre-enter *"Presupuesto por evento"* quotes for open events while the flag is OFF; flip `event_quote_pricing_enabled` from the platform settings UI; settle one event end-to-end; confirm a live 409 `QUOTE_MISSING` with nothing written for a quoteless event and 409 `QUOTE_LOCKED` after settling; flip the flag OFF and confirm rollback restores the contract path with no data migration (all schema changes additive).
+
 ## Remaining (per tasks.md)
 
 - ~~PR5 Phase 4a: `EventQuotePanel`.~~ done above.
-- PR6 Phase 4b+5+6: detail-page wiring, site-config flag registration, verification & regression sweep. (Includes task 2.3's remaining verify: the settlement-snapshot snapshot test; the D5 lock itself shipped in PR3.)
+- ~~PR6 Phase 4b+5+6: detail-page wiring, site-config flag registration, verification & regression sweep.~~ done above — the chain PR1 → PR6 is complete.

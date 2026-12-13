@@ -1,19 +1,70 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
-const { gateMock, refreshMock } = vi.hoisted(() => ({
-  gateMock: { isEventsEnabled: vi.fn() },
-  refreshMock: vi.fn(),
-}));
+const { gateMock, refreshMock, adminFetchMock, cookiesMock, quotePanelSpy, contractPanelSpy } =
+  vi.hoisted(() => ({
+    gateMock: { isEventsEnabled: vi.fn(), isEventQuotePricingEnabled: vi.fn() },
+    refreshMock: vi.fn(),
+    adminFetchMock: vi.fn(),
+    cookiesMock: vi.fn(),
+    quotePanelSpy: vi.fn(),
+    contractPanelSpy: vi.fn(),
+  }));
 
 vi.mock('@/lib/eventos/gate', () => ({
   isEventsEnabled: gateMock.isEventsEnabled,
+  isEventQuotePricingEnabled: gateMock.isEventQuotePricingEnabled,
 }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/admin/eventos',
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock, back: vi.fn() }),
+  // The detail page only reaches these on error paths; fail loudly instead of
+  // silently swallowing a regression in the flag-OFF/ON wiring.
+  notFound: () => {
+    throw new Error('unexpected notFound() in the detail-page test');
+  },
+  redirect: (href: string) => {
+    throw new Error(`unexpected redirect(${href}) in the detail-page test`);
+  },
 }));
+
+vi.mock('next/headers', () => ({ cookies: cookiesMock }));
+vi.mock('@/lib/admin-fetch', () => ({ adminFetch: adminFetchMock }));
+
+// Heavy form stub: the page describe pins the pricing-panel swap, not the
+// edit form (EventForm is not exercised anywhere else in this file).
+vi.mock('@/components/admin/eventos/EventForm', () => ({
+  EventForm: () => <div data-testid="event-form" />,
+}));
+
+// Spy wrappers record every render (the assertions below) while delegating to
+// the real components: the PR5 panel tests keep rendering the actual
+// EventQuotePanel, and the flag-OFF branch still mounts the real contract
+// panel (rollback parity), only observed through the spy.
+vi.mock('@/components/admin/eventos/EventQuotePanel', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/components/admin/eventos/EventQuotePanel')>();
+  return {
+    ...actual,
+    EventQuotePanel: (props: Parameters<typeof actual.EventQuotePanel>[0]) => {
+      quotePanelSpy(props);
+      return <actual.EventQuotePanel {...props} />;
+    },
+  };
+});
+
+vi.mock('@/components/admin/eventos/EventContractPanel', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/components/admin/eventos/EventContractPanel')>();
+  return {
+    ...actual,
+    EventContractPanel: (props: Parameters<typeof actual.EventContractPanel>[0]) => {
+      contractPanelSpy(props);
+      return <actual.EventContractPanel {...props} />;
+    },
+  };
+});
 
 vi.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { role: 'ADMIN' } } }),
@@ -24,6 +75,8 @@ import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { EventLifecycleControl } from '@/components/admin/eventos/EventLifecycleControl';
 import { EventList } from '@/components/admin/eventos/EventList';
 import { EventQuotePanel } from '@/components/admin/eventos/EventQuotePanel';
+import { ORGANIZER_COOKIE } from '@/components/admin/eventos/constants';
+import EventoDetailPage from '@/app/admin/eventos/[id]/page';
 
 describe('events admin navigation gate (EMG-8)', () => {
   beforeEach(() => {
@@ -273,5 +326,119 @@ describe('event quote panel (PRG-2, PRG-3, PRG-5, EMG-10)', () => {
       expect(refreshMock).toHaveBeenCalled();
     });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4.2 (PR6, design D7 / spec EMG-10) — the detail page reads
+// `isEventQuotePricingEnabled()` server-side: ON renders the quote panel under
+// "Presupuesto por evento" and never fetches or mounts the contract panel;
+// OFF keeps today's "Contrato" section with the contract panel (rollback).
+// ---------------------------------------------------------------------------
+describe('event detail page pricing flag swap (EMG-10, D7)', () => {
+  const eventFixture = {
+    id: 'evt-1',
+    organizerId: 'org-1',
+    name: 'Festival de prueba',
+    slug: 'festival-de-prueba',
+    status: 'CLOSED' as const,
+    location: 'Salón ficticio',
+    startsAt: '2026-03-01T12:00:00.000Z',
+    endsAt: '2026-03-02T12:00:00.000Z',
+  };
+
+  /** Dispatches adminFetch by URL: event, contract, then quote when asked. */
+  function installAdminFetch(quote: unknown): void {
+    adminFetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/quote')) {
+        return { ok: true, status: 200, json: async () => ({ data: quote }) };
+      }
+      if (url.includes('/contract')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: { feeMode: 'FIXED', fixedAmount: '50000' } }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ data: eventFixture }) };
+    });
+  }
+
+  async function renderDetailPage(): Promise<void> {
+    render(await EventoDetailPage({ params: Promise.resolve({ id: 'evt-1' }) }));
+  }
+
+  beforeEach(() => {
+    gateMock.isEventQuotePricingEnabled.mockReset();
+    adminFetchMock.mockReset();
+    cookiesMock.mockReset();
+    quotePanelSpy.mockReset();
+    contractPanelSpy.mockReset();
+    cookiesMock.mockReturnValue({
+      get: (name: string) =>
+        name === ORGANIZER_COOKIE ? { value: 'org-1' } : undefined,
+    });
+  });
+
+  it('flag ON renders the quote panel under "Presupuesto por evento" and hides the contract panel', async () => {
+    gateMock.isEventQuotePricingEnabled.mockResolvedValue(true);
+    installAdminFetch({
+      id: 'quote-1',
+      eventId: 'evt-1',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      // No stored lines yet: the panel still renders its four fixed rows.
+      lines: [],
+    });
+
+    await renderDetailPage();
+
+    // Exactly one server-side flag read, then the quote fetch that only the
+    // ON path may issue.
+    expect(gateMock.isEventQuotePricingEnabled).toHaveBeenCalledTimes(1);
+    expect(adminFetchMock).toHaveBeenCalledWith(
+      '/api/eventos/evt-1/quote?organizerId=org-1'
+    );
+
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Presupuesto por evento' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Contrato' })).toBeNull();
+
+    expect(quotePanelSpy).toHaveBeenCalledTimes(1);
+    expect(quotePanelSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: 'evt-1', organizerId: 'org-1' })
+    );
+    expect(contractPanelSpy).not.toHaveBeenCalled();
+  });
+
+  it('flag OFF renders "Contrato" with the contract panel and never fetches a quote', async () => {
+    gateMock.isEventQuotePricingEnabled.mockResolvedValue(false);
+    installAdminFetch(null);
+
+    await renderDetailPage();
+
+    expect(gateMock.isEventQuotePricingEnabled).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Contrato' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Presupuesto por evento' })
+    ).toBeNull();
+
+    expect(contractPanelSpy).toHaveBeenCalledTimes(1);
+    expect(contractPanelSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 'evt-1',
+        organizerId: 'org-1',
+        contract: expect.objectContaining({ feeMode: 'FIXED' }),
+      })
+    );
+    expect(quotePanelSpy).not.toHaveBeenCalled();
+
+    // The quote endpoint is never touched while the flag is OFF — the
+    // contract path below is the untouched rollback (design D4/D7).
+    expect(adminFetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('/quote')
+    );
   });
 });

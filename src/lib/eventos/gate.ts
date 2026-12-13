@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
-import { EVENTS_ENABLED_KEY } from '@/lib/eventos/gate-row';
+import { EVENTS_ENABLED_KEY, EVENT_QUOTE_PRICING_KEY } from '@/lib/eventos/gate-row';
 
-export { EVENTS_ENABLED_KEY, ensureEventsGateRow } from '@/lib/eventos/gate-row';
+export { EVENTS_ENABLED_KEY, EVENT_QUOTE_PRICING_KEY, ensureEventsGateRow } from '@/lib/eventos/gate-row';
 export type { GateStore, GateRowOutcome } from '@/lib/eventos/gate-row';
 
 /**
@@ -36,6 +36,21 @@ export async function isEventsEnabled(): Promise<boolean> {
     select: { value: true },
     // Full ordering (not just updatedAt) so a duplicate platform row can never
     // produce a run-to-run flip: same rows always yield the same winner.
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+  });
+
+  return isEventsEnabledValue(row?.value);
+}
+
+/**
+ * Reads the platform-level `event_quote_pricing_enabled` flag (design D4).
+ * Absent row => OFF: the settlement fee source stays on the legacy
+ * `EventContract` path until an operator turns the flag on.
+ */
+export async function isEventQuotePricingEnabled(): Promise<boolean> {
+  const row = await prisma.siteConfig.findFirst({
+    where: { clubId: null, key: EVENT_QUOTE_PRICING_KEY },
+    select: { value: true },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
   });
 
