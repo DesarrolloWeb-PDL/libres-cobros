@@ -122,4 +122,29 @@ describe('Landing — sección de eventos', () => {
       expect(card!.innerHTML).not.toContain('bg-cover');
     }
   });
+
+  // The six services are phases of an event's life — the section's one
+  // organizing structure. Card order follows the real-world sequence.
+  it('ordena las cards por fase del evento (antes / durante / cierre)', async () => {
+    render(await LandingPage());
+
+    const eventos = document.getElementById('eventos')!;
+    const phases = Array.from(eventos.querySelectorAll('section[aria-label]'));
+    expect(phases.map((p) => p.getAttribute('aria-label'))).toEqual([
+      'Antes del evento',
+      'Durante el evento',
+      'Al cerrar el evento',
+    ]);
+
+    const titles = (el: Element) =>
+      Array.from(el.querySelectorAll('h3'))
+        .map((h) => h.textContent ?? '')
+        .join(' | ');
+    expect(titles(phases[0])).toMatch(/pre-venta/i);
+    expect(titles(phases[0])).toMatch(/entradas/i);
+    expect(titles(phases[0])).toMatch(/sectores/i);
+    expect(titles(phases[1])).toMatch(/cantina/i);
+    expect(titles(phases[1])).toMatch(/tótem/i);
+    expect(titles(phases[2])).toMatch(/caja/i);
+  });
 });
