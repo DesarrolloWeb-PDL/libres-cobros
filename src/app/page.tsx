@@ -347,33 +347,33 @@ export default async function LandingPage() {
           <div className="bg-secondary px-6 py-16">
             <div className="mx-auto max-w-5xl">
               {/* Six equal photo tiles in one grid — the image covers each
-                  card completely and the copy sits on a navy bottom scrim. */}
+                  card completely and the copy floats on a translucent navy
+                  panel so the reference art stays visible. */}
               <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {eventFeatures.map((feature) => {
                   const Icon = feature.icon;
                   return (
                     <div
                       key={feature.title}
-                      className="relative isolate flex min-h-[20rem] flex-col justify-end overflow-hidden rounded-2xl border border-border/60 p-6"
+                      className="relative isolate flex min-h-[20rem] flex-col justify-end overflow-hidden rounded-2xl border border-white/10"
                     >
                       <div
                         aria-hidden="true"
                         className="absolute inset-0 -z-10 bg-cover bg-center"
                         style={{ backgroundImage: `url(${feature.image})` }}
                       />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 -z-10 bg-gradient-to-t from-[#001a40] via-[#001a40]/55 to-transparent"
-                      />
-                      <div className="mb-3 flex size-11 items-center justify-center rounded-lg bg-white/15">
-                        <Icon className="size-5 text-white" />
+                      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[#001a40]/25" />
+                      <div className="m-4 rounded-xl bg-[#001a40]/75 p-4 backdrop-blur-md">
+                        <div className="mb-2.5 flex size-10 items-center justify-center rounded-lg bg-white/20">
+                          <Icon className="size-5 text-white" />
+                        </div>
+                        <h3 className="mb-1 text-lg font-heading font-bold text-white">
+                          {feature.title}
+                        </h3>
+                        <p className="text-sm leading-relaxed text-white/90">
+                          {feature.description}
+                        </p>
                       </div>
-                      <h3 className="mb-1.5 text-lg font-heading font-bold text-white">
-                        {feature.title}
-                      </h3>
-                      <p className="text-sm leading-relaxed text-white/85">
-                        {feature.description}
-                      </p>
                     </div>
                   );
                 })}
