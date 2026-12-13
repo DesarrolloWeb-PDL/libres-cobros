@@ -6,6 +6,7 @@ import { adminFetch } from '@/lib/admin-fetch';
 import { getPlatformSiteConfigValue } from '@/lib/site-config';
 import { getInstitutionSubscriptionAlert } from '@/lib/saas-subscription-alert';
 import type { SubscriptionAlertState } from '@/lib/saas-subscription-alert';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { StatsCards } from '@/components/admin/StatsCards';
 import { KpiStrip } from '@/components/admin/KpiStrip';
 import { DashboardPanels } from '@/components/admin/DashboardPanels';
@@ -72,17 +73,11 @@ export default async function AdminDashboardPage() {
       )}
 
       {/* Header */}
-      <div className="flex items-center gap-5">
-        <div className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-accent shadow-md shadow-primary/10">
-          <LayoutDashboard className="size-6 text-primary-foreground" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Panel de Control</h1>
-          <p className="text-sm text-muted-foreground">
-            Resumen de la institución y métricas del mes en curso.
-          </p>
-        </div>
-      </div>
+      <AdminPageHeader
+        icon={LayoutDashboard}
+        title="Panel de Control"
+        description="Resumen de la institución y métricas del mes en curso."
+      />
 
       {/* Metrics: KPI strip + stats cards grouped as one section */}
       <KpiStrip>

@@ -102,6 +102,30 @@ describe('events admin navigation gate (EMG-8)', () => {
     const eventsLink = screen.getByRole('link', { name: /eventos/i });
     expect(eventsLink).toHaveAttribute('href', '/admin/eventos');
   });
+
+  // The nav groups follow the domain's own structure: club management,
+  // the separate events service, platform admin and settings. Empty groups
+  // (visibility filtered by role/flag) render no label at all.
+  it('grupos the navigation by domain, hiding empty groups', async () => {
+    gateMock.isEventsEnabled.mockResolvedValue(true);
+
+    render(await AdminSidebar({}));
+
+    expect(screen.getByText('Gestión del club')).toBeInTheDocument();
+    expect(screen.getByText('Eventos puntuales')).toBeInTheDocument();
+    expect(screen.getByText('Ajustes')).toBeInTheDocument();
+    // Platform administration is SUPER_ADMIN-only: no items, no label.
+    expect(screen.queryByText('Plataforma')).toBeNull();
+  });
+
+  it('renders no events group label while the gate is off', async () => {
+    gateMock.isEventsEnabled.mockResolvedValue(false);
+
+    render(await AdminSidebar({}));
+
+    expect(screen.queryByText('Eventos puntuales')).toBeNull();
+    expect(screen.getByText('Gestión del club')).toBeInTheDocument();
+  });
 });
 
 describe('event lifecycle control (EMG-3)', () => {
