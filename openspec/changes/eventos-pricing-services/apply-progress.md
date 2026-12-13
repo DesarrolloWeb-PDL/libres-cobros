@@ -80,3 +80,14 @@ Deployment-time actions for the maintainer (cannot be automated in tests): opera
 
 - ~~PR5 Phase 4a: `EventQuotePanel`.~~ done above.
 - ~~PR6 Phase 4b+5+6: detail-page wiring, site-config flag registration, verification & regression sweep.~~ done above — the chain PR1 → PR6 is complete.
+
+## Post-verify correction (sdd-verify finding F-1)
+
+- [x] **F-1 (CRITICAL, PRG-6/SET-9)** — the quote `PUT` checked `SETTLED` only in the pre-lock guard read, so a concurrent settlement could slip through and let a racing PUT rewrite a settled event's quote (TOCTOU). Fixed: the transaction now re-reads the event status UNDER `lockEventRow` and aborts with the existing 409 `QUOTE_LOCKED` payload (`QuoteLockedError` → `quoteLocked()`), writing nothing. Regression test: "answers 409 QUOTE_LOCKED when the event settles under the row lock" (guard sees `CLOSED`, post-lock re-read sees `SETTLED`).
+
+## Follow-ups (tracked, non-blocking)
+
+- **W-1 (WARNING, SET-7)** — the "revenue is informational only" two-run comparison scenario is untested (structurally safe: `computeQuotePlatformFee` takes no revenue parameter). Add the comparative test if the fee function ever grows a revenue input.
+- **S-1** — no route-level test asserting `CONNECTIVITY` is rejected as a line kind in `PUT` (the zod schema rejects it; covered at schema level).
+- **S-3** — `unitAmount` enters as a JSON number (contract-panel precedent); a string-decimal transport would remove float-bridge risk at the edge.
+- Wording note (verify S-2): "pre-existing tests unmodified" in the PR3/PR6 sections means no pre-existing ASSERTION changed; mock/import plumbing in shared harnesses was extended.

@@ -75,6 +75,22 @@ export async function GET(request: NextRequest, { params }: Params) {
  * the endpoint is live in BOTH flag states so operators can pre-enter
  * "Presupuesto por evento" quotes before the flag is enabled (design D4).
  */
+/** Shared 409 payload for quote edits once the event is `SETTLED` (design D8). */
+function quoteLocked() {
+  return apiError(
+    'Presupuesto bloqueado',
+    409,
+    'El presupuesto no puede modificarse porque el evento ya está liquidado',
+    'QUOTE_LOCKED'
+  );
+}
+
+/**
+ * Thrown inside the PUT transaction when the event turns out to be `SETTLED`
+ * under the row lock (the pre-lock guard read cannot see that state).
+ */
+class QuoteLockedError extends Error {}
+
 export async function PUT(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
@@ -84,12 +100,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
     // QUOTE_LOCKED (design D8): rejected BEFORE validation and before any
     // write — a settled event's quote stays exactly as settlement read it.
     if (event.status === 'SETTLED') {
-      return apiError(
-        'Presupuesto bloqueado',
-        409,
-        'El presupuesto no puede modificarse porque el evento ya está liquidado',
-        'QUOTE_LOCKED'
-      );
+      return quoteLocked();
     }
 
     const body = await request.json().catch(() => null);
@@ -105,6 +116,18 @@ export async function PUT(request: NextRequest, { params }: Params) {
       // the quote row is read or written: quote edits and settlement
       // contend on the SAME event row (design sequence diagram 4).
       await lockEventRow(tx, eventId);
+
+      // PRG-6 / SET-9 (design D5): the guard read above happened BEFORE the
+      // lock, so a concurrent settlement can win the race in between. Re-read
+      // the lifecycle status UNDER the lock: once the event is `SETTLED` its
+      // quote is locked and this transaction must write nothing.
+      const fresh = await tx.event.findUnique({
+        where: { id: eventId },
+        select: { status: true },
+      });
+      if (fresh?.status === 'SETTLED') {
+        throw new QuoteLockedError();
+      }
 
       const row = await tx.eventQuote.upsert({
         where: { eventId },
@@ -137,6 +160,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
     // client total is echoed, because none was ever persisted (design D2).
     return apiSuccess({ data: quote });
   } catch (error) {
+    if (error instanceof QuoteLockedError) return quoteLocked();
     if (error instanceof EventAuthError) return authError(error);
     return apiDbError(error, 'Quote save failed');
   }
