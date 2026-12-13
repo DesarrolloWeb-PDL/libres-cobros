@@ -7,12 +7,14 @@ import { Badge } from '@/components/ui/badge';
 import { EventForm } from '@/components/admin/eventos/EventForm';
 import { EventLifecycleControl } from '@/components/admin/eventos/EventLifecycleControl';
 import { EventContractPanel } from '@/components/admin/eventos/EventContractPanel';
+import { EventQuotePanel } from '@/components/admin/eventos/EventQuotePanel';
+import { isEventQuotePricingEnabled } from '@/lib/eventos/gate';
 import {
   EVENT_STATUS_LABELS,
   EVENT_STATUS_VARIANTS,
   ORGANIZER_COOKIE,
 } from '@/components/admin/eventos/constants';
-import type { EventContractData, EventDetailItem } from '@/components/admin/eventos/types';
+import type { EventContractData, EventDetailItem, EventQuoteData } from '@/components/admin/eventos/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +56,21 @@ export default async function EventoDetailPage({ params }: Params) {
     : null;
   const contract = contractJson?.data ?? null;
 
+  // Design D7: while the pricing flag is ON the quote panel supersedes the
+  // contract panel's pricing role; the contract path below is left byte-identical
+  // for the flag-OFF rollback.
+  const quotePricingEnabled = await isEventQuotePricingEnabled();
+  let quote: EventQuoteData | null = null;
+  if (quotePricingEnabled) {
+    const quoteResponse = await adminFetch(
+      `/api/eventos/${id}/quote?organizerId=${organizerId}`
+    );
+    const quoteJson = quoteResponse.ok
+      ? ((await quoteResponse.json()) as { data?: EventQuoteData | null })
+      : null;
+    quote = quoteJson?.data ?? null;
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -90,15 +107,27 @@ export default async function EventoDetailPage({ params }: Params) {
         <EventForm mode="edit" organizerId={organizerId} eventId={event.id} initial={event} />
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Contrato</h2>
-        <EventContractPanel
-          key={contract?.updatedAt ?? 'no-contract'}
-          eventId={event.id}
-          organizerId={organizerId}
-          contract={contract}
-        />
-      </section>
+      {quotePricingEnabled ? (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">Presupuesto por evento</h2>
+          <EventQuotePanel
+            key={quote?.updatedAt ?? 'no-quote'}
+            eventId={event.id}
+            organizerId={organizerId}
+            quote={quote}
+          />
+        </section>
+      ) : (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">Contrato</h2>
+          <EventContractPanel
+            key={contract?.updatedAt ?? 'no-contract'}
+            eventId={event.id}
+            organizerId={organizerId}
+            contract={contract}
+          />
+        </section>
+      )}
     </div>
   );
 }

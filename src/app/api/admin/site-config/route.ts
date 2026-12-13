@@ -71,6 +71,9 @@ const CONFIG_KEYS = [
   'saas_due_soon_days',
   'saas_whatsapp_phone_number_id',
   'saas_whatsapp_access_token',
+  // One-off event pricing rollback switch (platform-level, clubId = null;
+  // design D4 — registered alongside PLATFORM_ONLY_KEYS below).
+  'event_quote_pricing_enabled',
 ];
 
 // Institution-scoped keys must only be written when an institution is selected.
@@ -123,6 +126,7 @@ const PLATFORM_ONLY_KEYS = [
   'saas_due_soon_days',
   'saas_whatsapp_phone_number_id',
   'saas_whatsapp_access_token',
+  'event_quote_pricing_enabled',
 ];
 
 const PRIVATE_KEY_CONFIG_KEYS = new Set(['arca_key', 'saas_arca_key']);
@@ -497,6 +501,7 @@ function getConfigDescription(key: string): string {
     mercadopago_enabled: 'Permitir pagos con Mercado Pago a los socios',
     bank_transfer_enabled: 'Permitir pagos por transferencia bancaria a los socios',
     saas_billing_enabled: 'Habilita la facturacion SaaS plataforma-institucion (cron, UI, alertas)',
+    event_quote_pricing_enabled: 'Habilita el presupuesto por evento como fuente de la comisión de plataforma',
     saas_billing_day: 'Dia del mes (1-28) en que corre el billing SaaS (zona horaria Buenos Aires)',
     saas_arca_regime: 'Regimen ARCA plataforma: MONOTRIBUTO o RESPONSABLE_INSCRIPTO',
     saas_arca_iva_rate: 'Tasa de IVA (porcentaje) para comprobantes SaaS (default 21)',
