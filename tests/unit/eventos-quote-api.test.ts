@@ -620,6 +620,37 @@ describe('3.2 PUT /api/eventos/[id]/quote', () => {
     expect(mockPrisma.eventSettlement.create).not.toHaveBeenCalled();
   });
 
+  // PRG-6 / SET-9 regression (verify finding F-1): the guard read happens
+  // BEFORE the row lock, so a concurrent settlement can settle the event in
+  // between. The PUT must re-read the status UNDER the lock and answer
+  // QUOTE_LOCKED, writing nothing.
+  it('answers 409 QUOTE_LOCKED when the event settles under the row lock', async () => {
+    const seed = seedQuote(EVENT_ID, [
+      { kind: 'TICKETING_BASE', quantity: 1, unitAmount: 30000 },
+    ]);
+    owns('CLOSED');
+    // Call #1 (guard): CLOSED. Call #2 (post-lock re-read): SETTLED.
+    (mockPrisma.event.findUnique as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: EVENT_ID, organizerId: ORGANIZER_ID, status: 'CLOSED' })
+      .mockResolvedValueOnce({ id: EVENT_ID, organizerId: ORGANIZER_ID, status: 'SETTLED' });
+
+    const response = await putQuote(
+      request({ body: { lines: [{ kind: 'TICKETING_BASE', unitAmount: 1 }] } }),
+      withParams(EVENT_ID)
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('QUOTE_LOCKED');
+    expect(body.error).toBe('Presupuesto bloqueado');
+    // The lock WAS taken first, then the status re-read aborted the write.
+    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.eventQuote.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.eventQuoteLine.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.eventQuoteLine.createMany).not.toHaveBeenCalled();
+    expect(quotes.find((quote) => quote.id === seed.id)?.lines).toHaveLength(1);
+  });
+
   it('succeeds while CLOSED — the quote is finalized before running settlement', async () => {
     owns('CLOSED');
 
