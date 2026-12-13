@@ -14,6 +14,8 @@ interface EventQuotePanelProps {
   organizerId: string;
   /** The event's single quote (`eventId @unique`), or null before the first save. */
   quote: EventQuoteData | null;
+  /** Read-only presentation once the event is `SETTLED` (design D8/PRG-6). */
+  locked?: boolean;
 }
 
 /** Row labels for the four priced kinds — connectivity is never one (PRG-2). */
@@ -29,6 +31,21 @@ const KINDS: EventQuoteLineKind[] = [
   'TICKETING_PER_TICKET',
   'POS_USER',
   'EQUIPMENT',
+];
+
+/**
+ * The four kinds are NOT equals: they are three commercial units of the
+ * event's package. Grouping them is information design, not decoration —
+ * the operator reads "what am I selling" instead of four anonymous rows.
+ */
+const GROUPS: { id: string; title: string; kinds: EventQuoteLineKind[] }[] = [
+  {
+    id: 'quote-group-tickets',
+    title: 'Venta de entradas',
+    kinds: ['TICKETING_BASE', 'TICKETING_PER_TICKET'],
+  },
+  { id: 'quote-group-pos', title: 'Puntos de venta', kinds: ['POS_USER'] },
+  { id: 'quote-group-equipment', title: 'Alquiler de equipo', kinds: ['EQUIPMENT'] },
 ];
 
 /**
@@ -78,10 +95,12 @@ function toInitialLines(quote: EventQuoteData | null): EditableLine[] {
           ? '1'
           : line.kind === 'TICKETING_PER_TICKET'
             ? ''
-            : String(line.quantity ?? 1),
+            : String(line.quantity ?? '1'),
       unitAmount: toAmountString(line.unitAmount),
     };
-    const index = rows.findIndex((candidate, i) => !used.has(i) && candidate.kind === line.kind);
+    const index = rows.findIndex(
+      (candidate, i) => candidate.kind === line.kind && !used.has(i)
+    );
     if (index === -1) {
       rows.push(row);
     } else {
@@ -93,8 +112,7 @@ function toInitialLines(quote: EventQuoteData | null): EditableLine[] {
 }
 
 /**
- * Quote panel (task 4.1 / spec PRG-3, PRG-5, EMG-10 / design D7): the ONE
- * "Presupuesto por evento" editor, saved through
+ * The "Presupuesto por evento" editor, saved through
  * `PUT /api/eventos/[id]/quote?organizerId=…`.
  *
  * Renders exactly the four priced kinds as rows. There is NO total field
@@ -106,6 +124,7 @@ export function EventQuotePanel({
   eventId,
   organizerId,
   quote,
+  locked = false,
 }: EventQuotePanelProps) {
   const router = useRouter();
   const [lines, setLines] = useState<EditableLine[]>(() => toInitialLines(quote));
@@ -123,6 +142,11 @@ export function EventQuotePanel({
       ...previous,
       { kind: 'EQUIPMENT', description: '', quantity: '1', unitAmount: '' },
     ]);
+  }
+
+  /** Remove one EQUIPMENT row (replace-all semantics drop it at save). */
+  function removeLine(index: number) {
+    setLines((previous) => previous.filter((_, i) => i !== index));
   }
 
   async function handleSave(event: React.FormEvent) {
@@ -190,11 +214,103 @@ export function EventQuotePanel({
     }
   }
 
+  /**
+   * One row: the kind names the service, the money sits on the right as the
+   * data the operator came here to enter. `fieldset`/`legend` keeps the row
+   * scoping accessible (the kind label is the group's accessible name).
+   */
+  function renderRow(line: EditableLine, index: number) {
+    const quantityLocked = line.kind === 'TICKETING_BASE' || line.kind === 'TICKETING_PER_TICKET';
+    const isPerTicket = line.kind === 'TICKETING_PER_TICKET';
+    const isExtraEquipment =
+      line.kind === 'EQUIPMENT' && lines.findIndex((l) => l.kind === 'EQUIPMENT') !== index;
+
+    return (
+      <fieldset key={`${line.kind}-${index}`} className="space-y-3 border-0 p-4">
+        <legend className="px-0 text-sm font-semibold text-foreground">
+          {KIND_LABELS[line.kind]}
+        </legend>
+
+        <div className="grid gap-3 sm:grid-cols-[1fr_7.5rem_11rem]">
+          <div className="space-y-1">
+            <Label htmlFor={`quote-desc-${index}`}>Descripción</Label>
+            <Input
+              id={`quote-desc-${index}`}
+              value={line.description}
+              onChange={(e) => updateLine(index, { description: e.target.value })}
+              placeholder="Servicio facturado"
+              disabled={locked}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor={`quote-qty-${index}`}>Cantidad</Label>
+            <Input
+              id={`quote-qty-${index}`}
+              type="number"
+              min="1"
+              step="1"
+              value={line.quantity}
+              onChange={(e) => updateLine(index, { quantity: e.target.value })}
+              disabled={quantityLocked || locked}
+              placeholder={isPerTicket ? '—' : '1'}
+              aria-describedby={isPerTicket ? `quote-qty-hint-${index}` : undefined}
+            />
+            {isPerTicket && (
+              <p id={`quote-qty-hint-${index}`} className="text-xs text-muted-foreground">
+                Se calcula al liquidar según los tiques emitidos
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor={`quote-amount-${index}`}>Precio unitario</Label>
+            <div className="relative">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-muted-foreground"
+              >
+                $
+              </span>
+              <Input
+                id={`quote-amount-${index}`}
+                type="number"
+                min="0"
+                step="0.01"
+                value={line.unitAmount}
+                onChange={(e) => updateLine(index, { unitAmount: e.target.value })}
+                placeholder="0"
+                disabled={locked}
+                className="pl-6 text-right font-mono tabular-nums"
+              />
+            </div>
+          </div>
+        </div>
+
+        {isExtraEquipment && !locked && (
+          <div className="flex justify-end">
+            <Button type="button" variant="ghost" size="sm" onClick={() => removeLine(index)}>
+              Quitar
+            </Button>
+          </div>
+        )}
+      </fieldset>
+    );
+  }
+
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <form onSubmit={handleSave} className="space-y-5">
       {error && (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {locked && (
+        <Alert role="status">
+          <AlertDescription>
+            El presupuesto no puede modificarse porque el evento ya está liquidado.
+          </AlertDescription>
         </Alert>
       )}
 
@@ -202,78 +318,49 @@ export function EventQuotePanel({
         Ingresá el precio unitario de cada servicio.
       </p>
 
-      <div className="space-y-3">
-        {lines.map((line, index) => {
-          const quantityLocked = line.kind === 'TICKETING_BASE' || line.kind === 'TICKETING_PER_TICKET';
-          const isPerTicket = line.kind === 'TICKETING_PER_TICKET';
-          return (
-            <fieldset key={`${line.kind}-${index}`} className="space-y-3 rounded-md border p-3">
-              <legend className="px-1 text-sm font-medium">{KIND_LABELS[line.kind]}</legend>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <Label htmlFor={`quote-desc-${index}`}>Descripción</Label>
-                  <Input
-                    id={`quote-desc-${index}`}
-                    value={line.description}
-                    onChange={(e) => updateLine(index, { description: e.target.value })}
-                    placeholder="Servicio facturado"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label htmlFor={`quote-qty-${index}`}>Cantidad</Label>
-                  <Input
-                    id={`quote-qty-${index}`}
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={line.quantity}
-                    onChange={(e) => updateLine(index, { quantity: e.target.value })}
-                    disabled={quantityLocked}
-                    placeholder={isPerTicket ? '—' : '1'}
-                    aria-describedby={isPerTicket ? `quote-qty-hint-${index}` : undefined}
-                  />
-                  {isPerTicket && (
-                    <p id={`quote-qty-hint-${index}`} className="text-xs text-muted-foreground">
-                      Se calcula al liquidar según los tiques emitidos
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <Label htmlFor={`quote-amount-${index}`}>Precio unitario</Label>
-                  <Input
-                    id={`quote-amount-${index}`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={line.unitAmount}
-                    onChange={(e) => updateLine(index, { unitAmount: e.target.value })}
-                    placeholder="0"
-                  />
-                </div>
+      {GROUPS.map((group) => {
+        const groupLines = lines
+          .map((line, index) => ({ line, index }))
+          .filter(({ line }) => group.kinds.includes(line.kind));
+        return (
+          <section
+            key={group.id}
+            aria-labelledby={group.id}
+            className="overflow-hidden rounded-xl border border-border"
+          >
+            <h3
+              id={group.id}
+              className="border-b border-border bg-muted/40 px-4 py-2.5 font-heading text-sm font-bold text-foreground"
+            >
+              {group.title}
+            </h3>
+            <div className="divide-y divide-border">
+              {groupLines.map(({ line, index }) => renderRow(line, index))}
+            </div>
+            {group.id === 'quote-group-equipment' && (
+              <div className="space-y-3 border-t border-border px-4 py-3">
+                {!locked && (
+                  <Button type="button" variant="outline" size="sm" onClick={addEquipment}>
+                    Agregar equipo
+                  </Button>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  La conectividad está incluida en el alquiler de equipamiento.
+                </p>
               </div>
-            </fieldset>
-          );
-        })}
+            )}
+          </section>
+        );
+      })}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Guardá el presupuesto antes de cerrar el evento.
+        </p>
+        <Button type="submit" disabled={isSaving || locked}>
+          {isSaving ? 'Guardando…' : 'Guardar presupuesto'}
+        </Button>
       </div>
-
-      <Button type="button" variant="outline" onClick={addEquipment}>
-        Agregar equipo
-      </Button>
-
-      <p className="text-sm text-muted-foreground">
-        La conectividad está incluida en el alquiler de equipamiento.
-      </p>
-
-      <p className="text-sm text-muted-foreground">
-        Guardá el presupuesto antes de cerrar el evento.
-      </p>
-
-      <Button type="submit" disabled={isSaving}>
-        {isSaving ? 'Guardando…' : 'Guardar presupuesto'}
-      </Button>
     </form>
   );
 }

@@ -442,3 +442,40 @@ describe('event detail page pricing flag swap (EMG-10, D7)', () => {
     );
   });
 });
+
+describe('event quote panel — design pass (locked state, equipment rows)', () => {
+  beforeEach(() => {
+    refreshMock.mockReset();
+    delete (globalThis as { fetch?: unknown }).fetch;
+  });
+
+  it('shows a locked, read-only panel once the event is settled', () => {
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} locked />);
+
+    expect(
+      screen.getByText('El presupuesto no puede modificarse porque el evento ya está liquidado.')
+    ).toBeInTheDocument();
+    for (const input of screen.getAllByRole('textbox')) {
+      expect(input).toBeDisabled();
+    }
+    for (const input of screen.getAllByRole('spinbutton')) {
+      expect(input).toBeDisabled();
+    }
+    expect(screen.getByRole('button', { name: 'Guardar presupuesto' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Agregar equipo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
+  });
+
+  it('lets an extra equipment row be removed before saving', () => {
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} />);
+
+    expect(screen.getAllByRole('group')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar equipo' }));
+    expect(screen.getAllByRole('group')).toHaveLength(5);
+    expect(screen.getAllByRole('button', { name: 'Quitar' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+    expect(screen.getAllByRole('group')).toHaveLength(4);
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
+  });
+});
