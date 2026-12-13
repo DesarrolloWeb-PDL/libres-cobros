@@ -114,18 +114,42 @@ type EventFeature = {
   icon: LucideIcon;
   title: string;
   description: string;
+  /** The event lifecycle phase this service belongs to (information design). */
+  phase: EventPhase;
   /** Optional photo background (renders with the navy scrim + white copy). */
   photo?: string;
   /** Optional flow triptych, rendered fully readable inside the card. */
   flow?: string;
 };
 
+type EventPhase = 'before' | 'during' | 'close';
+
+/**
+ * The six services are not equals: they are phases of an event's life.
+ * The phase labels are structural (the content really is a sequence), the
+ * one deliberate organizing device of this section.
+ */
+const EVENT_PHASES: { id: EventPhase; label: string }[] = [
+  { id: 'before', label: 'Antes del evento' },
+  { id: 'during', label: 'Durante el evento' },
+  { id: 'close', label: 'Al cerrar el evento' },
+];
+
 const eventFeatures: EventFeature[] = [
+  {
+    icon: ShoppingCart,
+    title: 'Pre-venta y compras anticipadas',
+    description:
+      'Publicá tu catálogo antes del evento: combos de cantina, merchandising o lo que quieras. Tu público compra online y retira con voucher QR, sin hacer fila.',
+    phase: 'before',
+    flow: '/img/eventos-pre-venta.jpg',
+  },
   {
     icon: Ticket,
     title: 'Entradas con QR',
     description:
       'Vendé entradas online con Mercado Pago o Stripe: el socio o visitante paga, recibe su entrada con código QR y entra con un escaneo. Sin app, sin planillas.',
+    phase: 'before',
     photo: '/img/eventos-entradas.jpg',
   },
   {
@@ -133,20 +157,15 @@ const eventFeatures: EventFeature[] = [
     title: 'Sectores, mesas y asientos',
     description:
       'Organizá el espacio como quieras: canchas, sectores, mesas numeradas o butacas. Cada asiento se vende una sola vez, sin dobles reservas.',
+    phase: 'before',
     flow: '/img/eventos-ubicaciones.jpg',
-  },
-  {
-    icon: ShoppingCart,
-    title: 'Pre-venta y compras anticipadas',
-    description:
-      'Publicá tu catálogo antes del evento: combos de cantina, merchandising o lo que quieras. Tu público compra online y retira con voucher QR, sin hacer fila.',
-    flow: '/img/eventos-pre-venta.jpg',
   },
   {
     icon: UtensilsCrossed,
     title: 'Cantina y barra bajo control',
     description:
       'Cargá el stock, vendé desde el celular en la barra y entregá los pedidos con entrega exacta. El inventario no se descontrola.',
+    phase: 'during',
     photo: '/img/eventos-cantina.jpg',
   },
   {
@@ -154,6 +173,7 @@ const eventFeatures: EventFeature[] = [
     title: 'Tótem de autoservicio',
     description:
       'Puntos de venta sin cola: el asistente elige en pantalla, paga con QR y retira su pedido. Funciona en tótems y en cualquier pantalla del predio.',
+    phase: 'during',
     photo: '/img/eventos-totem.jpg',
   },
   {
@@ -161,6 +181,7 @@ const eventFeatures: EventFeature[] = [
     title: 'Caja cerrada, plata clara',
     description:
       'Sesiones de caja con arqueo y liquidación al cierre del evento: cuánto entró, cuánto se vendió y qué le corresponde al organizador.',
+    phase: 'close',
     photo: '/img/eventos-pto-venta.jpg',
   },
 ];
@@ -344,56 +365,75 @@ export default async function LandingPage() {
             </div>
           </div>
           <div className="bg-secondary px-6 py-16">
-            <div className="max-w-5xl mx-auto">
-            <div className="grid gap-8 sm:grid-cols-2">
-              {eventFeatures.map((feature) => {
-                const Icon = feature.icon;
+            <div className="max-w-5xl mx-auto space-y-12">
+              {EVENT_PHASES.map((phase) => {
+                const phaseFeatures = eventFeatures.filter((f) => f.phase === phase.id);
                 return (
-                  <div
-                    key={feature.title}
-                    className={`relative overflow-hidden p-6 rounded-xl border border-border ring-1 ring-accent/30${
-                      feature.photo ? '' : ' bg-card'
-                    }`}
-                  >
-                    {feature.photo && (
-                      <>
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 bg-cover bg-center"
-                          style={{ backgroundImage: `url(${feature.photo})` }}
-                        />
-                        <div aria-hidden="true" className="absolute inset-0 hero-scrim-navy" />
-                      </>
-                    )}
-                    <div className="relative z-10">
-                      <div className="flex size-12 items-center justify-center rounded-lg bg-accent/10 mb-4">
-                        <Icon className="size-6 text-accent" />
-                      </div>
-                      <h3
-                        className={`text-lg font-heading font-bold mb-2${feature.photo ? ' text-white' : ''}`}
-                      >
-                        {feature.title}
+                  <section key={phase.id} aria-label={phase.label}>
+                    <div className="mb-6 flex items-center gap-4">
+                      <h3 className="text-sm font-heading font-bold text-foreground">
+                        {phase.label}
                       </h3>
-                      <p
-                        className={`text-sm leading-relaxed${feature.photo ? ' text-white/85' : ' text-muted-foreground'}`}
-                      >
-                        {feature.description}
-                      </p>
-                      {feature.flow && (
-                        <Image
-                          src={feature.flow}
-                          alt={`Ejemplo de ${feature.title.toLowerCase()}`}
-                          width={1200}
-                          height={675}
-                          className="mt-4 w-full rounded-lg border border-border/60"
-                        />
-                      )}
+                      <div className="h-px flex-1 bg-border" />
                     </div>
-                  </div>
+                    <div className="grid gap-8 sm:grid-cols-2">
+                      {phaseFeatures.map((feature) => {
+                        const Icon = feature.icon;
+                        return (
+                          <div
+                            key={feature.title}
+                            className={`relative overflow-hidden p-6 rounded-xl border border-border ring-1 ring-accent/30${
+                              feature.photo ? '' : ' bg-card'
+                            }`}
+                          >
+                            {feature.photo && (
+                              <>
+                                <div
+                                  aria-hidden="true"
+                                  className="absolute inset-0 bg-cover bg-center"
+                                  style={{ backgroundImage: `url(${feature.photo})` }}
+                                />
+                                <div aria-hidden="true" className="absolute inset-0 hero-scrim-navy" />
+                              </>
+                            )}
+                            <div className="relative z-10">
+                              <div
+                                className={`flex size-12 items-center justify-center rounded-lg mb-4 ${
+                                  feature.photo ? 'bg-white/15' : 'bg-accent/10'
+                                }`}
+                              >
+                                <Icon
+                                  className={`size-6 ${feature.photo ? 'text-white' : 'text-accent'}`}
+                                />
+                              </div>
+                              <h3
+                                className={`text-lg font-heading font-bold mb-2${feature.photo ? ' text-white' : ''}`}
+                              >
+                                {feature.title}
+                              </h3>
+                              <p
+                                className={`text-sm leading-relaxed${feature.photo ? ' text-white/85' : ' text-muted-foreground'}`}
+                              >
+                                {feature.description}
+                              </p>
+                              {feature.flow && (
+                                <Image
+                                  src={feature.flow}
+                                  alt={`Ejemplo de ${feature.title.toLowerCase()}`}
+                                  width={1200}
+                                  height={675}
+                                  className="mt-4 w-full rounded-lg border border-border/60"
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
-            </div>
-            <p className="mt-8 text-center text-muted-foreground leading-relaxed">
+            <p className="mt-12 text-center text-muted-foreground leading-relaxed">
               Se activa por club, cuando lo necesites —{' '}
               <Link href="/registro" className="font-medium text-primary hover:underline">
                 registrá el tuyo y probalo →
