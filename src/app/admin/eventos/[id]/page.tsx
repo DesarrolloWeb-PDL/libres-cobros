@@ -115,6 +115,7 @@ export default async function EventoDetailPage({ params }: Params) {
             eventId={event.id}
             organizerId={organizerId}
             quote={quote}
+            locked={event.status === 'SETTLED'}
           />
         </section>
       ) : (
