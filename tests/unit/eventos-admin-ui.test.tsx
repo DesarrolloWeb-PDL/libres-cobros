@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const { gateMock, refreshMock } = vi.hoisted(() => ({
   gateMock: { isEventsEnabled: vi.fn() },
@@ -23,6 +23,7 @@ vi.mock('next-auth/react', () => ({
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { EventLifecycleControl } from '@/components/admin/eventos/EventLifecycleControl';
 import { EventList } from '@/components/admin/eventos/EventList';
+import { EventQuotePanel } from '@/components/admin/eventos/EventQuotePanel';
 
 describe('events admin navigation gate (EMG-8)', () => {
   beforeEach(() => {
@@ -143,5 +144,134 @@ describe('event list empty state (EMG-2)', () => {
       screen.getByText('Este organizador todavía no tiene eventos cargados.')
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /nuevo evento/i })).toBeInTheDocument();
+  });
+});
+
+describe('event quote panel (PRG-2, PRG-3, PRG-5, EMG-10)', () => {
+  beforeEach(() => {
+    refreshMock.mockReset();
+    delete (globalThis as { fetch?: unknown }).fetch;
+  });
+
+  it('renders exactly the four line kinds and never offers connectivity', () => {
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} />);
+
+    const rows = screen.getAllByRole('group');
+    expect(rows).toHaveLength(4);
+    expect(screen.getByRole('group', { name: 'Ticketeo base' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Ticketeo por tique' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Punto de venta' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Equipamiento' })).toBeInTheDocument();
+
+    // Connectivity is never a selectable kind (PRG-2): there is no option
+    // anywhere on the panel — only the informational copy below.
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
+    expect(screen.queryByRole('group', { name: /conectividad/i })).toBeNull();
+    expect(
+      screen.getByText('La conectividad está incluida en el alquiler de equipamiento.')
+    ).toBeInTheDocument();
+
+    // D7 copy, verbatim.
+    expect(screen.getByText('Ingresá el precio unitario de cada servicio.')).toBeInTheDocument();
+    expect(screen.getByText('Guardá el presupuesto antes de cerrar el evento.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Guardar presupuesto' })
+    ).toBeInTheDocument();
+  });
+
+  it('locks the base quantity at 1 and disables the per-ticket quantity with its hint', () => {
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} />);
+
+    const baseQuantity = within(
+      screen.getByRole('group', { name: 'Ticketeo base' })
+    ).getByLabelText('Cantidad');
+    expect(baseQuantity).toBeDisabled();
+    expect((baseQuantity as HTMLInputElement).value).toBe('1');
+
+    const perTicketQuantity = within(
+      screen.getByRole('group', { name: 'Ticketeo por tique' })
+    ).getByLabelText('Cantidad');
+    expect(perTicketQuantity).toBeDisabled();
+    expect(screen.getByText('Se calcula al liquidar según los tiques emitidos')).toBeInTheDocument();
+
+    // POS and equipment quantities stay operator-editable integers >= 1.
+    const posQuantity = within(
+      screen.getByRole('group', { name: 'Punto de venta' })
+    ).getByLabelText('Cantidad');
+    expect(posQuantity).toBeEnabled();
+    expect((posQuantity as HTMLInputElement).value).toBe('1');
+  });
+
+  it('adds extra EQUIPMENT rows without touching the other kinds', () => {
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar equipo' }));
+
+    expect(screen.getAllByRole('group')).toHaveLength(5);
+    expect(screen.getAllByText('Equipamiento')).toHaveLength(2);
+    expect(screen.getByRole('group', { name: 'Ticketeo base' })).toBeInTheDocument();
+  });
+
+  it('refuses to save until every unit price is entered', async () => {
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof global.fetch;
+
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar presupuesto' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Ingresá el precio unitario de cada servicio.'
+      );
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it('saves with PUT ?organizerId= and posts lines without any total', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { id: 'quote-1', eventId: 'evt-1' } }),
+    });
+    global.fetch = fetchMock as unknown as typeof global.fetch;
+
+    render(<EventQuotePanel eventId="evt-1" organizerId="org-1" quote={null} />);
+
+    for (const amount of screen.getAllByLabelText('Precio unitario')) {
+      fireEvent.change(amount, { target: { value: '150.50' } });
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar presupuesto' }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/eventos/evt-1/quote?organizerId=org-1',
+        expect.objectContaining({ method: 'PUT' })
+      );
+    });
+
+    const [url, request] = fetchMock.mock.calls[0] as [string, { body: string }];
+    expect(url).toContain('?organizerId=org-1');
+    const body = JSON.parse(request.body) as Record<string, unknown>;
+
+    // D2: the payload is ONLY `{ lines }` — no total anywhere, per line too.
+    expect(Object.keys(body)).toEqual(['lines']);
+    const lines = body.lines as Record<string, unknown>[];
+    expect(lines).toHaveLength(4);
+    for (const line of lines) {
+      expect(line).not.toHaveProperty('total');
+      expect(line).not.toHaveProperty('lineTotal');
+      expect(line.unitAmount).toBe(150.5);
+    }
+    expect(lines[0]).toMatchObject({ kind: 'TICKETING_BASE', quantity: 1 });
+    expect(lines[1]).toMatchObject({ kind: 'TICKETING_PER_TICKET', quantity: 0 });
+    expect(lines[3]).toMatchObject({ kind: 'EQUIPMENT', quantity: 1 });
+
+    await waitFor(() => {
+      expect(refreshMock).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

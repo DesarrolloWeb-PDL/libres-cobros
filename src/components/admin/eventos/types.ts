@@ -58,3 +58,33 @@ export interface EventApiErrorBody {
   details?: string;
   code?: string;
 }
+
+/**
+ * The four priced line kinds of an event quote (task 4.1 / spec PRG-2).
+ * Connectivity is NEVER a kind — it may only exist as free `description`
+ * text, because it is included in the equipment rental.
+ */
+export type EventQuoteLineKind =
+  | 'TICKETING_BASE'
+  | 'TICKETING_PER_TICKET'
+  | 'POS_USER'
+  | 'EQUIPMENT';
+
+/** One line row of `GET/PUT /api/eventos/[id]/quote` (task 3.2 / design D6). */
+export interface EventQuoteLineData {
+  id?: string;
+  kind: EventQuoteLineKind;
+  description?: string | null;
+  /** `0` placeholder on `TICKETING_PER_TICKET` — settlement derives it. */
+  quantity?: number | null;
+  /** Raw stored amount (`Decimal` serialized as string); never a line total. */
+  unitAmount: string | number;
+}
+
+/** The event's single quote (`eventId @unique`) with its lines, or null. */
+export interface EventQuoteData {
+  id?: string;
+  eventId?: string;
+  lines: EventQuoteLineData[];
+  updatedAt?: string;
+}
