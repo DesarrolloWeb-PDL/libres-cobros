@@ -371,7 +371,7 @@ describe('event detail page pricing flag swap (EMG-10, D7)', () => {
     endsAt: '2026-03-02T12:00:00.000Z',
   };
 
-  /** Dispatches adminFetch by URL: event, contract, then quote when asked. */
+  /** Dispatches adminFetch by URL: event, contract, quote, then ticket types. */
   function installAdminFetch(quote: unknown): void {
     adminFetchMock.mockImplementation(async (url: string) => {
       if (url.includes('/quote')) {
@@ -383,6 +383,9 @@ describe('event detail page pricing flag swap (EMG-10, D7)', () => {
           status: 200,
           json: async () => ({ data: { feeMode: 'FIXED', fixedAmount: '50000' } }),
         };
+      }
+      if (url.includes('/ticket-types')) {
+        return { ok: true, status: 200, json: async () => ({ data: [] }) };
       }
       return { ok: true, status: 200, json: async () => ({ data: eventFixture }) };
     });
@@ -464,6 +467,28 @@ describe('event detail page pricing flag swap (EMG-10, D7)', () => {
     expect(adminFetchMock).not.toHaveBeenCalledWith(
       expect.stringContaining('/quote')
     );
+  });
+
+  it('renders "Tipos de entrada" between the event form and the pricing section', async () => {
+    gateMock.isEventQuotePricingEnabled.mockResolvedValue(false);
+    installAdminFetch(null);
+
+    await renderDetailPage();
+
+    // The ticket types are fetched server-side and passed as props.
+    expect(adminFetchMock).toHaveBeenCalledWith(
+      '/api/eventos/evt-1/ticket-types?organizerId=org-1'
+    );
+
+    const headings = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+    const dataIdx = headings.indexOf('Datos del evento');
+    const typesIdx = headings.indexOf('Tipos de entrada');
+    const pricingIdx = headings.indexOf('Contrato');
+    expect(dataIdx).toBeGreaterThanOrEqual(0);
+    expect(typesIdx).toBeGreaterThan(dataIdx);
+    expect(pricingIdx).toBeGreaterThan(typesIdx);
   });
 });
 

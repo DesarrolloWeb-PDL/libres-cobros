@@ -88,3 +88,22 @@ export interface EventQuoteData {
   lines: EventQuoteLineData[];
   updatedAt?: string;
 }
+
+/** Ticket-type kinds (spec TIC-1); `kind` is immutable once created. */
+export type EventTicketKind = 'GENERAL' | 'ANTICIPADA' | 'CORTESIA';
+
+/** One row of `GET /api/eventos/[id]/ticket-types` (spec TIC-1). */
+export interface EventTicketTypeData {
+  id: string;
+  eventId: string;
+  name: string;
+  kind: EventTicketKind;
+  /** `Decimal` serialized over the wire — displayed as-is, never computed. */
+  price: string | number;
+  cap: number | null;
+  perOrderLimit: number | null;
+  /** Server-authoritative stock column (design D4); read-only in the UI. */
+  remaining: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
