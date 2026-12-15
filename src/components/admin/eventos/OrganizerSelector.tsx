@@ -23,7 +23,7 @@ export function OrganizerSelector({ organizers, selectedId }: OrganizerSelectorP
   if (organizers.length === 0) {
     return (
       <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-        No hay organizadores disponibles. Creá un organizador antes de administrar eventos.
+        Todavía no hay organizadores. Creá tu primer evento para dar de alta uno.
       </div>
     );
   }
