@@ -8,13 +8,19 @@ import { EventForm } from '@/components/admin/eventos/EventForm';
 import { EventLifecycleControl } from '@/components/admin/eventos/EventLifecycleControl';
 import { EventContractPanel } from '@/components/admin/eventos/EventContractPanel';
 import { EventQuotePanel } from '@/components/admin/eventos/EventQuotePanel';
+import { EventTicketTypesPanel } from '@/components/admin/eventos/EventTicketTypesPanel';
 import { isEventQuotePricingEnabled } from '@/lib/eventos/gate';
 import {
   EVENT_STATUS_LABELS,
   EVENT_STATUS_VARIANTS,
   ORGANIZER_COOKIE,
 } from '@/components/admin/eventos/constants';
-import type { EventContractData, EventDetailItem, EventQuoteData } from '@/components/admin/eventos/types';
+import type {
+  EventContractData,
+  EventDetailItem,
+  EventQuoteData,
+  EventTicketTypeData,
+} from '@/components/admin/eventos/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,6 +61,14 @@ export default async function EventoDetailPage({ params }: Params) {
     ? ((await contractResponse.json()) as { data?: EventContractData | null })
     : null;
   const contract = contractJson?.data ?? null;
+
+  const typesResponse = await adminFetch(
+    `/api/eventos/${id}/ticket-types?organizerId=${organizerId}`
+  );
+  const typesJson = typesResponse.ok
+    ? ((await typesResponse.json()) as { data?: EventTicketTypeData[] })
+    : null;
+  const ticketTypes = typesJson?.data ?? [];
 
   // Design D7: while the pricing flag is ON the quote panel supersedes the
   // contract panel's pricing role; the contract path below is left byte-identical
@@ -105,6 +119,15 @@ export default async function EventoDetailPage({ params }: Params) {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Datos del evento</h2>
         <EventForm mode="edit" organizerId={organizerId} eventId={event.id} initial={event} />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Tipos de entrada</h2>
+        <EventTicketTypesPanel
+          eventId={event.id}
+          organizerId={organizerId}
+          initialTypes={ticketTypes}
+        />
       </section>
 
       {quotePricingEnabled ? (
