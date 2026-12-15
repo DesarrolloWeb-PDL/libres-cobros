@@ -56,6 +56,12 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/** `Event.slug` is `@unique`; a duplicate insert raises P2002 (`Event_slug_key`). */
+function isUniqueViolation(error: unknown): boolean {
+  const candidate = error as { code?: string; message?: string };
+  return candidate?.code === 'P2002' || /unique constraint/i.test(candidate?.message ?? '');
+}
+
 export async function POST(request: NextRequest) {
   try {
     const context = await requireEventOrganizer(request);
@@ -92,6 +98,15 @@ export async function POST(request: NextRequest) {
       // 404 — gate off or unknown/foreign organizer: PLAIN body, never
       // `error.message` and never a gate-specific code (design D9).
       return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+    }
+    // A duplicate identifier must read as a usable 409, never a raw 500.
+    if (isUniqueViolation(error)) {
+      return apiError(
+        'Identificador URL en uso',
+        409,
+        'Ya existe un evento con ese identificador URL. Probá con otro.',
+        'SLUG_TAKEN'
+      );
     }
     return apiDbError(error, 'Event creation failed');
   }

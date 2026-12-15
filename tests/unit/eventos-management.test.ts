@@ -196,6 +196,35 @@ describe('2.2 event CRUD, organizer-scoped', () => {
     expect(mockPrisma.payment.findMany).not.toHaveBeenCalled();
   });
 
+  it('answers 409 SLUG_TAKEN when the identifier URL is already in use', async () => {
+    session(null);
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: null });
+    mockPrisma.event.create.mockRejectedValue(
+      Object.assign(new Error('Unique constraint failed on the constraint: `Event_slug_key`'), {
+        code: 'P2002',
+      })
+    );
+
+    const response = await createEvent(
+      request({
+        body: {
+          name: 'Festival',
+          slug: 'festival-2026',
+          startsAt: '2026-03-01T20:00:00.000Z',
+          endsAt: '2026-03-02T04:00:00.000Z',
+        },
+      })
+    );
+    const body = await response.json();
+
+    // The maintainer hit this in production as a raw 500: a duplicate slug
+    // must read as an actionable 409, never a server error.
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('SLUG_TAKEN');
+    expect(body.error).toBe('Identificador URL en uso');
+    expect(body.details).toBe('Ya existe un evento con ese identificador URL. Probá con otro.');
+  });
+
   it('never accepts a status in the create payload (always DRAFT)', async () => {
     session(null);
     mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-1', clubId: null });
