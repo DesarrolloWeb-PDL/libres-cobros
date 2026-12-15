@@ -1,6 +1,9 @@
+import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { Ticket } from 'lucide-react';
+import { Plus, Ticket } from 'lucide-react';
 import { adminFetch } from '@/lib/admin-fetch';
+import { buttonVariants } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { EventList } from '@/components/admin/eventos/EventList';
 import { OrganizerSelector } from '@/components/admin/eventos/OrganizerSelector';
@@ -47,6 +50,12 @@ export default async function EventosPage() {
         icon={Ticket}
         title="Eventos"
         description="Gestión de eventos puntuales del organizador seleccionado."
+        actions={
+          <Link href="/admin/eventos/nuevo" className={cn(buttonVariants())}>
+            <Plus className="mr-2 size-4" />
+            Crear evento
+          </Link>
+        }
       />
 
       <OrganizerSelector organizers={organizers} selectedId={activeOrganizer?.id ?? null} />
