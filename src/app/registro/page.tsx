@@ -12,7 +12,7 @@ import {
   Percent,
   ArrowRight,
 } from 'lucide-react';
-import { RegistrationForm } from '@/components/auth/RegistrationForm';
+import { RegistroForms } from '@/app/registro/RegistroForms';
 import { Logo } from '@/components/Logo';
 
 export const metadata = {
@@ -205,7 +205,7 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          <RegistrationForm />
+          <RegistroForms />
 
           <p className="text-center text-sm text-muted-foreground">
             ¿Ya tenés una cuenta?{' '}

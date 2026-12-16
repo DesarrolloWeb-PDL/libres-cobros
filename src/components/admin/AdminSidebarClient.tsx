@@ -112,10 +112,16 @@ export function AdminSidebarClient({
 
   const userRole = session?.user?.role as string | undefined;
   const isSuperAdmin = userRole === 'SUPER_ADMIN';
+  // Organizer account: an ADMIN session with no institution of its own. Its
+  // world is the events area only — no club management, no platform items,
+  // and no settings that require an institution (the /admin panel itself
+  // redirects these accounts to /admin/eventos).
+  const isOrganizerAccount = userRole === 'ADMIN' && !session?.user?.institutionId;
 
   const filteredNavItems = userRole
     ? navItems.filter(
         (item) =>
+          (!isOrganizerAccount || item.group === 'events') &&
           item.roles.some((r) => r === userRole) &&
           (!item.flag ||
             (item.flag === 'saas' && saasEnabled) ||

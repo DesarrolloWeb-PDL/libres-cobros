@@ -67,7 +67,9 @@ vi.mock('@/components/admin/eventos/EventContractPanel', async (importOriginal) 
 });
 
 vi.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { role: 'ADMIN' } } }),
+  // Institution admin: an ADMIN session WITH an institution. Organizer
+  // accounts (ADMIN, no institution) are covered in organizer-signup-ui.
+  useSession: () => ({ data: { user: { role: 'ADMIN', institutionId: 'club-1' } } }),
   signOut: vi.fn(),
 }));
 

@@ -9,12 +9,13 @@ export const dynamic = 'force-dynamic';
 /**
  * Organizer ABM (task 2.1 / spec EMG-1).
  *
- * Scoping: a session carrying an institution sees only organizers linked to
- * that institution; a platform-level session (no institution) sees all. The
- * filter runs on `EventOrganizer.clubId` - the organizer's OWN foreign key -
- * and event routes never query `Club`: the organizer's own `clubId` value is
- * read only as ownership scope (design D1), so task 2.1's "no club query"
- * still holds.
+ * Scoping follows the requireEventAdmin precedence: a SUPER_ADMIN session
+ * sees every organizer; a session carrying an institution sees only
+ * organizers linked to that institution (`EventOrganizer.clubId`); an
+ * organizer account (ADMIN with no institution) sees only the organizers it
+ * owns (`EventOrganizer.ownerUserId`). The filters run on the organizer's OWN
+ * foreign keys — event routes never query `Club`, so task 2.1's "no club
+ * query" still holds (design D1).
  *
  * Creating an organizer does NOT require a pre-selected organizer: that would
  * be circular, since selecting one is what this endpoint is for.
@@ -24,7 +25,14 @@ export async function GET() {
     const admin = await requireEventAdmin();
 
     const organizers = await prisma.eventOrganizer.findMany({
-      where: admin.institutionId ? { clubId: admin.institutionId } : {},
+      where:
+        admin.role === 'SUPER_ADMIN'
+          ? {}
+          : admin.institutionId
+            ? { clubId: admin.institutionId }
+            : admin.role === 'ADMIN'
+              ? { ownerUserId: admin.userId }
+              : {},
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -61,14 +69,25 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null);
     const parsed = OrganizerCreateSchema.safeParse(body);
     if (!parsed.success) {
-      return apiError('Datos invÃ¡lidos', 400, validationDetail(parsed.error), 'VALIDATION_ERROR');
+      return apiError('Datos inválidos', 400, validationDetail(parsed.error), 'VALIDATION_ERROR');
     }
 
     // An institution session may only create organizers linked to itself; it
     // cannot adopt an arbitrary clubId (and a platform session may link any).
+    // An organizer account (ADMIN with no institution) never links a club:
+    // it OWNS the new organizer through `ownerUserId` instead.
     const clubId = parsed.data.clubId ?? null;
     if (admin.institutionId && clubId && clubId !== admin.institutionId) {
-      return apiError('Datos invÃ¡lidos', 400, 'clubId invÃ¡lido', 'VALIDATION_ERROR');
+      return apiError('Datos inválidos', 400, 'clubId inválido', 'VALIDATION_ERROR');
+    }
+    const isOrganizerAccount = admin.role === 'ADMIN' && !admin.institutionId;
+    if (isOrganizerAccount && clubId) {
+      return apiError('Datos inválidos', 400, 'clubId inválido', 'VALIDATION_ERROR');
+    }
+    // Fail closed: an organizer account with no user id must never create an
+    // organizer nobody owns (the owner ACL could never open it again).
+    if (isOrganizerAccount && !admin.userId) {
+      return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
     }
 
     const organizer = await prisma.eventOrganizer.create({
@@ -78,6 +97,7 @@ export async function POST(request: NextRequest) {
         phone: parsed.data.phone,
         cuit: parsed.data.cuit,
         clubId: admin.institutionId ?? clubId,
+        ...(isOrganizerAccount ? { ownerUserId: admin.userId } : {}),
       },
       select: { id: true, name: true, email: true, clubId: true, status: true },
     });

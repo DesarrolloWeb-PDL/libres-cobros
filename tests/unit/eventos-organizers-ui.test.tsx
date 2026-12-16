@@ -6,7 +6,7 @@ const { mockPrisma, mockGetServerSession, mockCookies, refreshMock, pushMock, ad
   vi.hoisted(() => ({
     mockPrisma: {
       siteConfig: { findFirst: vi.fn() },
-      eventOrganizer: { findUnique: vi.fn(), update: vi.fn() },
+      eventOrganizer: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     },
     mockGetServerSession: vi.fn(),
     mockCookies: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import { PATCH as updateOrganizer } from '@/app/api/eventos/organizers/route';
+import { GET as listOrganizers, POST as createOrganizer, PATCH as updateOrganizer } from '@/app/api/eventos/organizers/route';
 import { EventOrganizerList } from '@/components/admin/eventos/EventOrganizerList';
 import { EventOrganizerDetail } from '@/components/admin/eventos/EventOrganizerDetail';
 import OrganizadoresPage from '@/app/admin/eventos/organizadores/page';
@@ -198,6 +198,120 @@ describe('PATCH /api/eventos/organizers (guard, validation, field scope)', () =>
       data: Record<string, unknown>;
     };
     expect(call.data).toEqual({ email: null });
+  });
+});
+
+describe('GET/POST /api/eventos/organizers — three-branch scoping', () => {
+  function sessionAs(role: string | null, institutionId: string | null, id = 'admin-1'): void {
+    mockGetServerSession.mockResolvedValue({ user: { id, institutionId, role } });
+  }
+
+  it('SUPER_ADMIN lists every organizer', async () => {
+    sessionAs('SUPER_ADMIN', null, 'root-1');
+    mockPrisma.eventOrganizer.findMany.mockResolvedValue([]);
+
+    await listOrganizers();
+
+    expect(mockPrisma.eventOrganizer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: {} })
+    );
+  });
+
+  it('institution ADMIN lists only the organizers of its club', async () => {
+    sessionAs('ADMIN', 'club-1');
+    mockPrisma.eventOrganizer.findMany.mockResolvedValue([]);
+
+    await listOrganizers();
+
+    expect(mockPrisma.eventOrganizer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { clubId: 'club-1' } })
+    );
+  });
+
+  it('organizer account lists only the organizers it owns', async () => {
+    sessionAs('ADMIN', null);
+    mockPrisma.eventOrganizer.findMany.mockResolvedValue([]);
+
+    await listOrganizers();
+
+    expect(mockPrisma.eventOrganizer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { ownerUserId: 'admin-1' } })
+    );
+  });
+
+  it('organizer account creates an organizer it owns, with no club link', async () => {
+    sessionAs('ADMIN', null);
+    mockPrisma.eventOrganizer.create.mockResolvedValue({
+      id: 'org-3',
+      name: 'Pena Vecinal',
+      email: 'pena@ejemplo.com',
+      clubId: null,
+      status: 'ACTIVE',
+    });
+
+    const response = await createOrganizer(
+      request({ body: { name: 'Pena Vecinal', email: 'pena@ejemplo.com' } })
+    );
+
+    expect(response.status).toBe(200);
+    const call = mockPrisma.eventOrganizer.create.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(call.data).toEqual(
+      expect.objectContaining({ name: 'Pena Vecinal', clubId: null, ownerUserId: 'admin-1' })
+    );
+  });
+
+  it('organizer account cannot attach a clubId to a new organizer (400)', async () => {
+    sessionAs('ADMIN', null);
+
+    // A VALID cuid, so the 400 comes from the ownership rule, not the schema.
+    const response = await createOrganizer(
+      request({ body: { name: 'X', clubId: 'clubclub99' } })
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.code).toBe('VALIDATION_ERROR');
+    expect(mockPrisma.eventOrganizer.create).not.toHaveBeenCalled();
+  });
+
+  it('institution create stays auto-scoped to its club with no owner link', async () => {
+    sessionAs('ADMIN', 'club-1');
+    mockPrisma.eventOrganizer.create.mockResolvedValue({
+      id: 'org-4',
+      name: 'X',
+      clubId: 'club-1',
+      status: 'ACTIVE',
+    });
+
+    const response = await createOrganizer(request({ body: { name: 'X' } }));
+
+    expect(response.status).toBe(200);
+    const call = mockPrisma.eventOrganizer.create.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(call.data.clubId).toBe('club-1');
+    expect(call.data).not.toHaveProperty('ownerUserId');
+  });
+
+  it('platform create keeps the body clubId optional with no owner link', async () => {
+    sessionAs('SUPER_ADMIN', null, 'root-1');
+    mockPrisma.eventOrganizer.create.mockResolvedValue({
+      id: 'org-5',
+      name: 'X',
+      clubId: 'clubclub99',
+      status: 'ACTIVE',
+    });
+
+    const response = await createOrganizer(request({ body: { name: 'X', clubId: 'clubclub99' } }));
+
+    expect(response.status).toBe(200);
+    const call = mockPrisma.eventOrganizer.create.mock.calls[0][0] as {
+      data: Record<string, unknown>;
+    };
+    expect(call.data.clubId).toBe('clubclub99');
+    expect(call.data).not.toHaveProperty('ownerUserId');
   });
 });
 

@@ -377,6 +377,9 @@ model AdminUser {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   club              Club?    @relation(fields: [clubId], references: [id])
+  // Events: organizers this account owns (organizer-account sessions with no
+  // institution of their own — see requireEventOrganizer precedence).
+  ownedEventOrganizers EventOrganizer[]
 }
 
 // Platform SaaS subscription billing (institution -> platform)
@@ -570,11 +573,17 @@ model EventOrganizer {
   phone     String?
   cuit      String?
   clubId    String?
+  // ADDITIVE owner link for organizer accounts (no institution): the AdminUser
+  // that owns this organizer. `clubId` and `ownerUserId` are two independent
+  // scopes — an institution session resolves via `clubId`, an organizer
+  // account via `ownerUserId` (precedence in requireEventOrganizer).
+  ownerUserId String?
   status    String   @default("ACTIVE")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  club   Club?   @relation(fields: [clubId], references: [id])
+  club   Club?      @relation(fields: [clubId], references: [id])
+  owner  AdminUser? @relation(fields: [ownerUserId], references: [id])
   events Event[]
   // Organizer-owned gateway credentials (Phase 4 checkout/webhooks): payments
   // are collected in the ORGANIZER's own Stripe/MercadoPago account, never in
@@ -582,6 +591,7 @@ model EventOrganizer {
   gatewayCredentials EventGatewayCredential[]
 
   @@index([clubId])
+  @@index([ownerUserId])
   @@index([status])
 }
 

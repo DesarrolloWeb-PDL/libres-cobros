@@ -23,6 +23,29 @@ const RegisterSchema = z.object({
     .optional(),
 });
 
+/**
+ * Organizer-account registration (events-first slice): NO club fields at
+ * all — an organizer is "a group of people who got together to organize
+ * something", not an institution. The password comes from the applicant and
+ * is hashed exactly like the club flow (bcryptjs, cost 12); it is never
+ * stored, logged, or echoed back.
+ */
+const OrganizerRegisterSchema = z.object({
+  name: z.string().min(1, 'El nombre del grupo u organización es obligatorio'),
+  email: z.string().email('Ingresá un email válido'),
+  password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres'),
+});
+
+type RegisterKind = 'club' | 'organizer';
+
+/** `kind` is additive: a body without it (or with `club`) is the club flow. */
+function readKind(body: unknown): RegisterKind {
+  if (body && typeof body === 'object' && 'kind' in body) {
+    return (body as { kind?: unknown }).kind === 'organizer' ? 'organizer' : 'club';
+  }
+  return 'club';
+}
+
 const DEFAULT_PLANS = [
   { name: 'ADULT', amount: 15000, description: 'Socio adulto' },
   { name: 'FAMILY', amount: 22000, description: 'Grupo familiar' },
@@ -67,6 +90,97 @@ function serializeClub(club: {
   };
 }
 
+/**
+ * Organizer-account registration: creates the AdminUser (role ADMIN, no
+ * institution) AND its first EventOrganizer in ONE transaction — a half
+ * account with no organizer (or an organizer nobody owns) must not exist.
+ * The password is hashed like the club flow and never leaves this function:
+ * the response carries ids and names only, no credential material.
+ */
+async function registerOrganizerAccount(body: unknown) {
+  const parsed = OrganizerRegisterSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return apiError(
+      'Datos inválidos',
+      400,
+      parsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; '),
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const { name, email, password } = parsed.data;
+
+  const existingEmail = await prisma.adminUser.findUnique({
+    where: { email },
+  });
+
+  if (existingEmail) {
+    return apiError(
+      'Ya existe una cuenta con ese email',
+      409,
+      'Email duplicado',
+      'DUPLICATE_EMAIL'
+    );
+  }
+
+  const passwordHash = await hash(password, 12);
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const admin = await tx.adminUser.create({
+        data: {
+          email,
+          name,
+          passwordHash,
+          role: 'ADMIN',
+          clubId: null,
+          mustChangePassword: false,
+        },
+      });
+
+      const organizer = await tx.eventOrganizer.create({
+        data: {
+          name,
+          email,
+          ownerUserId: admin.id,
+        },
+      });
+
+      return { admin, organizer };
+    });
+
+    return apiSuccess({
+      success: true,
+      admin: {
+        id: result.admin.id,
+        email: result.admin.email,
+        name: result.admin.name,
+        role: result.admin.role,
+      },
+      organizer: {
+        id: result.organizer.id,
+        name: result.organizer.name,
+      },
+    });
+  } catch (error) {
+    // Same duplicate-email race shape as the club flow.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const target = Array.isArray(error.meta?.target) ? error.meta.target.join(', ') : '';
+      if (target.includes('email')) {
+        return apiError(
+          'Ya existe una cuenta con ese email',
+          409,
+          'Email duplicado',
+          'DUPLICATE_EMAIL'
+        );
+      }
+    }
+
+    return apiDbError(error, 'Error al crear la cuenta de organizador');
+  }
+}
+
 export async function POST(request: NextRequest) {
   const limit = rateLimit(request, { windowMs: 60_000, maxRequests: 5 });
 
@@ -81,6 +195,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+
+    // Registration kind: `organizer` runs the events-first flow (no club
+    // fields anywhere); anything else keeps the club flow byte-identical.
+    if (readKind(body) === 'organizer') {
+      return await registerOrganizerAccount(body);
+    }
+
     const parsed = RegisterSchema.safeParse(body);
 
     if (!parsed.success) {
