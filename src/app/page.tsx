@@ -361,9 +361,9 @@ export default async function LandingPage() {
                 })}
               </div>
             <p className="mt-12 text-center text-muted-foreground leading-relaxed">
-              Se activa por club, cuando lo necesites —{' '}
-              <Link href="/registro" className="font-medium text-primary hover:underline">
-                registrá el tuyo y probalo →
+              Se activa cuando lo necesites —{' '}
+              <Link href="/admin/eventos" className="font-medium text-primary hover:underline">
+                creá tu evento y probalo →
               </Link>
             </p>
             </div>
