@@ -106,6 +106,18 @@ describe('Landing — sección de eventos', () => {
     }
   });
 
+  // The events product is standalone (an organizer is a group of people, a
+  // club is optional): the final invitation must never require club
+  // registration.
+  it('la invitación final no exige registrar un club', async () => {
+    render(await LandingPage());
+
+    const eventos = document.getElementById('eventos')!;
+    const cta = screen.getByRole('link', { name: /creá tu evento y probalo/i });
+    expect(cta).toHaveAttribute('href', '/admin/eventos');
+    expect(eventos.textContent).not.toMatch(/registrá el tuyo|se activa por club/i);
+  });
+
   // The six services keep the event's sequence: the grid reads left to right
   // from pre-sale to closing.
   it('ordena las cards por el ciclo de vida del evento', async () => {
