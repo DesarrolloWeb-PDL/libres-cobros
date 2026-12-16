@@ -9,6 +9,7 @@ import { EventLifecycleControl } from '@/components/admin/eventos/EventLifecycle
 import { EventContractPanel } from '@/components/admin/eventos/EventContractPanel';
 import { EventQuotePanel } from '@/components/admin/eventos/EventQuotePanel';
 import { EventTicketTypesPanel } from '@/components/admin/eventos/EventTicketTypesPanel';
+import { EventGatewayCredentialsPanel } from '@/components/admin/eventos/EventGatewayCredentialsPanel';
 import { isEventQuotePricingEnabled } from '@/lib/eventos/gate';
 import {
   EVENT_STATUS_LABELS,
@@ -21,6 +22,7 @@ import type {
   EventQuoteData,
   EventTicketTypeData,
 } from '@/components/admin/eventos/types';
+import type { GatewayGateStatus } from '@/types/eventos';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,6 +71,18 @@ export default async function EventoDetailPage({ params }: Params) {
     ? ((await typesResponse.json()) as { data?: EventTicketTypeData[] })
     : null;
   const ticketTypes = typesJson?.data ?? [];
+
+  // Organizer-scoped (not event-scoped): the flags are the collection setup
+  // shared by every event of this organizer. A failed or malformed read
+  // degrades to "not configured" — the panel must never claim a gateway is
+  // ready unverified, and a bad payload must not crash the detail page.
+  const gatesResponse = await adminFetch(
+    `/api/eventos/gateway-credentials?organizerId=${organizerId}`
+  );
+  const gatesJson = gatesResponse.ok
+    ? ((await gatesResponse.json()) as { data?: GatewayGateStatus[] })
+    : null;
+  const gatewayGates = Array.isArray(gatesJson?.data) ? gatesJson.data : [];
 
   // Design D7: while the pricing flag is ON the quote panel supersedes the
   // contract panel's pricing role; the contract path below is left byte-identical
@@ -128,6 +142,11 @@ export default async function EventoDetailPage({ params }: Params) {
           organizerId={organizerId}
           initialTypes={ticketTypes}
         />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">Cobro del organizador</h2>
+        <EventGatewayCredentialsPanel organizerId={organizerId} gates={gatewayGates} />
       </section>
 
       {quotePricingEnabled ? (
