@@ -24,6 +24,20 @@ export const OrganizerCreateSchema = z.object({
 
 export type OrganizerCreateInput = z.infer<typeof OrganizerCreateSchema>;
 
+/**
+ * Organizer edit (standalone surface): ONLY `name` and `email` are editable.
+ * An empty string clears the contact email (stored as null), mirroring
+ * create. `clubId`, `phone`, `cuit`, and `status` deliberately do NOT exist
+ * here: unknown keys are dropped by parsing, so nothing else can reach the
+ * update.
+ */
+export const OrganizerUpdateSchema = z.object({
+  name: z.string().min(1, 'Nombre requerido').optional(),
+  email: z.string().email('Email inválido').or(z.literal('')).nullable().optional(),
+});
+
+export type OrganizerUpdateInput = z.infer<typeof OrganizerUpdateSchema>;
+
 export const EventCreateSchema = z.object({
   name: z.string().min(1, 'Nombre requerido'),
   slug: z

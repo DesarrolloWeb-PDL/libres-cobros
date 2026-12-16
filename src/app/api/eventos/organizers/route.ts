@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
 import { apiDbError, apiError, apiSuccess } from '@/lib/api-response';
 import { prisma } from '@/lib/db';
-import { EventAuthError, requireEventAdmin } from '@/lib/eventos/guard';
-import { OrganizerCreateSchema, validationDetail } from '@/types/eventos';
+import { EventAuthError, requireEventAdmin, requireEventOrganizer } from '@/lib/eventos/guard';
+import { OrganizerCreateSchema, OrganizerUpdateSchema, validationDetail } from '@/types/eventos';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,5 +96,52 @@ export async function POST(request: NextRequest) {
       return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
     }
     return apiDbError(error, 'Organizer creation failed');
+  }
+}
+
+/**
+ * Organizer edit (standalone surface): `name` / `email` only, addressed by
+ * `?organizerId=` like the whole management family. `requireEventOrganizer`
+ * owns the authorization (404 gate off / 401 no session / 403 missing or
+ * foreign organizer), so this handler only validates and writes. The select
+ * never exposes secrets — just as the list/create verbs above.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    const { organizerId } = await requireEventOrganizer(request);
+
+    const body = await request.json().catch(() => null);
+    const parsed = OrganizerUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      return apiError('Datos inválidos', 400, validationDetail(parsed.error), 'VALIDATION_ERROR');
+    }
+
+    const { name, email } = parsed.data;
+    if (name === undefined && email === undefined) {
+      return apiError('Datos inválidos', 400, 'Nada para actualizar', 'VALIDATION_ERROR');
+    }
+
+    const organizer = await prisma.eventOrganizer.update({
+      where: { id: organizerId },
+      data: {
+        ...(name === undefined ? {} : { name }),
+        ...(email === undefined ? {} : { email: email || null }),
+      },
+      select: { id: true, name: true, email: true, clubId: true, status: true },
+    });
+
+    return apiSuccess({ data: organizer });
+  } catch (error) {
+    if (error instanceof EventAuthError) {
+      if (error.status === 401) {
+        return apiError('Not authenticated', 401, 'Not authenticated', 'UNAUTHORIZED');
+      }
+      if (error.status === 403) {
+        return apiError('Forbidden', 403, 'Forbidden for this event or role', 'FORBIDDEN');
+      }
+      // 404 — gate off (design D9): PLAIN body, never `error.message`.
+      return apiError('Not found', 404, 'Not found', 'NOT_FOUND');
+    }
+    return apiDbError(error, 'Organizer update failed');
   }
 }

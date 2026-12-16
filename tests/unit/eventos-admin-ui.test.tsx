@@ -92,6 +92,7 @@ describe('events admin navigation gate (EMG-8)', () => {
     // The rest of the sidebar still renders — only events stay hidden.
     expect(screen.getByRole('link', { name: /panel/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /eventos/i })).toBeNull();
+    expect(screen.queryByRole('link', { name: /organizadores/i })).toBeNull();
   });
 
   it('renders the events navigation when the gate is on', async () => {
@@ -99,8 +100,12 @@ describe('events admin navigation gate (EMG-8)', () => {
 
     render(await AdminSidebar({}));
 
-    const eventsLink = screen.getByRole('link', { name: /eventos/i });
+    const eventsLink = screen.getByRole('link', { name: /^eventos$/i });
     expect(eventsLink).toHaveAttribute('href', '/admin/eventos');
+
+    // The standalone organizers surface lives in the same gated group.
+    const organizersLink = screen.getByRole('link', { name: /organizadores/i });
+    expect(organizersLink).toHaveAttribute('href', '/admin/eventos/organizadores');
   });
 
   // The nav groups follow the domain's own structure: club management,

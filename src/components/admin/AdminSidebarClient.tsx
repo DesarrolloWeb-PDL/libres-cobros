@@ -26,6 +26,7 @@ import {
   BookOpen,
   Globe,
   Ticket,
+  UsersRound,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -42,6 +43,7 @@ const navItems = [
   { href: '/admin/reportes', label: 'Reportes', icon: FileText, roles: ['ADMIN'] as const, group: 'club' as const },
   { href: '/admin/mensajes', label: 'Mensajes', icon: MessageCircle, roles: ['SUPER_ADMIN', 'ADMIN'] as const, group: 'club' as const },
   { href: '/admin/eventos', label: 'Eventos', icon: Ticket, roles: ['SUPER_ADMIN', 'ADMIN'] as const, flag: 'events' as const, group: 'events' as const },
+  { href: '/admin/eventos/organizadores', label: 'Organizadores', icon: UsersRound, roles: ['SUPER_ADMIN', 'ADMIN'] as const, flag: 'events' as const, group: 'events' as const },
   { href: '/admin/instituciones', label: 'Instituciones', icon: Building2, roles: ['SUPER_ADMIN'] as const, group: 'platform' as const },
   { href: '/admin/usuarios', label: 'Usuarios', icon: UserCog, roles: ['SUPER_ADMIN'] as const, group: 'platform' as const },
   { href: '/admin/exportaciones', label: 'Exportaciones', icon: Download, roles: ['SUPER_ADMIN'] as const, group: 'platform' as const },
