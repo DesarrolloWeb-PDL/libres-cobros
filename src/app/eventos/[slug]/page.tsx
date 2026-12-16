@@ -121,6 +121,12 @@ export default async function PublicEventPage({ params, searchParams }: PublicEv
     <div className="flex min-h-screen flex-col">
       {/* Event header */}
       <header className="px-6 pt-12 pb-8 text-center">
+        <Link
+          href="/eventos"
+          className="mb-4 inline-block text-sm text-muted-foreground underline-offset-2 transition-colors hover:text-accent hover:underline"
+        >
+          Ver todos los eventos
+        </Link>
         <p className="mb-3 font-mono text-xs uppercase tracking-[0.2em] text-accent">Eventos</p>
         <h1 className="text-4xl font-heading font-extrabold tracking-tight">{event.name}</h1>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
