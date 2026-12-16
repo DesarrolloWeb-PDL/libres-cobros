@@ -20,6 +20,16 @@ export interface OrganizerListItem {
   status?: string;
 }
 
+/**
+ * One row of the standalone organizers table: the API payload plus the
+ * collection summary the SERVER resolves (per-organizer gateway gates), so
+ * the client never fetches credentials flags itself.
+ */
+export interface OrganizerListRow extends OrganizerListItem {
+  /** True when at least one gateway of the organizer is configured. */
+  cobroConfigured: boolean;
+}
+
 export interface EventListItem {
   id: string;
   organizerId: string;
