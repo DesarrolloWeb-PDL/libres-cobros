@@ -247,3 +247,65 @@ export async function loadPublicEventPage(
     banner: resolveCheckoutBanner(checkoutParam),
   };
 }
+
+/** One publicly visible event row for the `/eventos` index (DRAFT never). */
+export interface PublicEventListItem {
+  id: string;
+  name: string;
+  slug: string;
+  status: PublicEventStatus;
+  startsAt: Date;
+  endsAt: Date;
+  location: string | null;
+  /** Organizer display name only — no club data ever leaves this loader. */
+  organizerName: string;
+}
+
+/**
+ * Lists every publicly visible event for the `/eventos` index, soonest
+ * first. Same visibility rule as `loadPublicEventPage` (design D9): the
+ * gate is read FIRST, and gate-off answers an EMPTY list — the index's
+ * single shape of absence, indistinguishable from an empty catalog — and
+ * a `DRAFT` row is never public. Public-safe fields ONLY: no prices (money
+ * display rules), no counts, no club data.
+ */
+export async function listPublicEvents(): Promise<PublicEventListItem[]> {
+  // Gate FIRST (design D9): while the subsystem looks absent, no event row
+  // is read at all.
+  if (!(await isEventsEnabled())) return [];
+
+  const events = await prisma.event.findMany({
+    where: { status: { not: 'DRAFT' } },
+    orderBy: { startsAt: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      status: true,
+      startsAt: true,
+      endsAt: true,
+      location: true,
+      organizer: { select: { name: true } },
+    },
+  });
+
+  return events.flatMap((event) => {
+    // The `where` already excludes DRAFT, but the narrowing is repeated per
+    // row exactly like `loadPublicEventPage`: reading the property past this
+    // guard is where TypeScript can prove `status !== 'DRAFT'`.
+    if (event.status === 'DRAFT') return [];
+    const status: PublicEventStatus = event.status;
+    return [
+      {
+        id: event.id,
+        name: event.name,
+        slug: event.slug,
+        status,
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        location: event.location,
+        organizerName: event.organizer.name,
+      },
+    ];
+  });
+}
