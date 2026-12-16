@@ -33,6 +33,15 @@ export default async function AdminDashboardPage() {
     redirect('/login');
   }
 
+  // Organizer account: an ADMIN session with no institution of its own. Every
+  // panel on the club dashboard needs an institution (they would 403), so its
+  // home is the events area, never here. Keyed on the account identity
+  // (`session.user.id` — the owner scope the events area uses): a session
+  // without an identity is not a signed-in organizer account.
+  if (session.user.role === 'ADMIN' && !session.user.institutionId && session.user.id) {
+    redirect('/admin/eventos');
+  }
+
   const data = await getDashboardData();
 
   // The onboarding checklist requires an institution context: without one,

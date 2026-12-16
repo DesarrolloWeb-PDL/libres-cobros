@@ -158,6 +158,15 @@ export default function AdminLoginPage() {
             ·
           </span>
           <Link
+            href="/registro"
+            className="transition-colors underline-offset-4 hover:text-foreground hover:underline"
+          >
+            ¿Organizás eventos? Creá tu cuenta de organizador
+          </Link>
+          <span aria-hidden="true" className="text-muted-foreground/50">
+            ·
+          </span>
+          <Link
             href="/soporte"
             className="transition-colors underline-offset-4 hover:text-foreground hover:underline"
           >

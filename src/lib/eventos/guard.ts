@@ -12,7 +12,8 @@ import { isEventsEnabled } from '@/lib/eventos/gate';
  * Mirrors the SHAPE of `src/lib/access.ts` — a typed error carrying an HTTP
  * status plus a returned context — without inheriting institution semantics.
  * This guard deliberately does NOT read:
- *   - the `AdminRole` enum or any role stored on `AdminUser`;
+ *   - any role queried from `AdminUser` (roles are compared on the SESSION
+ *     value only — see the requireEventOrganizer precedence);
  *   - institution membership status (`Club.status`);
  *   - the `active_institution_id` cookie.
  * Organizer selection and staff sessions are their own mechanisms so the
@@ -71,14 +72,20 @@ export type EventContext = EventOrganizerContext | EventStaffContext;
  *
  * Needed by the endpoints that list or create organizers: requiring a
  * selection there would be circular (you select an organizer by listing them).
- * Returns the session's own institution scope — `null` means platform level.
+ * Returns the session's own scope — `institutionId: null` means platform
+ * level (SUPER_ADMIN) OR an organizer account (ADMIN with no institution);
+ * `role` + `userId` let the caller apply the third precedence branch
+ * (organizer accounts only see what `ownerUserId` points back at).
  *
- * Reads `session.user.institutionId` only; never queries `Club`, never reads
- * `Club.status`, never touches `active_institution_id` (design D1).
+ * Reads `session.user.institutionId` / `session.user.role` / `session.user.id`
+ * only; never queries `Club`, never reads `Club.status`, never touches
+ * `active_institution_id` (design D1).
  */
 export interface EventAdminContext {
   kind: 'admin';
   institutionId: string | null;
+  userId: string;
+  role: string;
 }
 
 export async function requireEventAdmin(): Promise<EventAdminContext> {
@@ -89,7 +96,16 @@ export async function requireEventAdmin(): Promise<EventAdminContext> {
     throw new EventAuthError(401, 'Not authenticated');
   }
 
-  return { kind: 'admin', institutionId: session.user.institutionId ?? null };
+  return {
+    kind: 'admin',
+    institutionId: session.user.institutionId ?? null,
+    // Fail closed on the tenant boundary: Prisma DROPS `undefined` values
+    // from `where` filters (an undefined owner id would silently degrade the
+    // owned-organizer filter to "every organizer"), so normalize to a value
+    // that can never match a real owner.
+    userId: session.user.id ?? '',
+    role: session.user.role,
+  };
 }
 
 /**
@@ -207,15 +223,27 @@ export async function requireEventGate(): Promise<void> {
  * Organizer context for management routes.
  * 404 gate off -> 401 no platform session -> 403 missing or foreign organizer.
  *
- * OWNERSHIP (closes the gap the Phase 1 verifier flagged): the selected
- * organizer must belong to the caller. This compares `EventOrganizer.clubId`
- * — the organizer's OWN foreign key — against `session.user.institutionId`.
- * It deliberately performs NO `prisma.club` query, never reads `Club.status`,
- * never touches `active_institution_id`, and never reads `AdminRole`: the
- * organizer's `clubId` column is read only as an ownership ACL against the
- * session, so authorization resolves inside the events domain.
+ * OWNERSHIP PRECEDENCE (the tenant boundary of the events domain):
  *
- * A session with no institution (platform-level) may manage any organizer.
+ *   1. SUPER_ADMIN — every organizer, unconditionally.
+ *   2. ADMIN WITH an institution — the club ACL: the selected organizer must
+ *      carry `clubId === session.user.institutionId`. The organizer's OWN
+ *      foreign key is compared against the session; an organizer with
+ *      `clubId: null` (standalone or owned by an organizer account) stays
+ *      FOREIGN to an institution session -> 403.
+ *   3. ADMIN with NO institution (an organizer account) — the owner ACL: the
+ *      selected organizer must carry `ownerUserId === session.user.id`.
+ *      Everything behind this guard (its events, credentials, quotes) is
+ *      therefore scoped to the organizers the account created.
+ *
+ * The comparison reads only columns already on the `EventOrganizer` row —
+ * it performs NO `prisma.club` query, never reads `Club.status`, never
+ * touches `active_institution_id`, and never queries `AdminRole`: the
+ * `clubId` / `ownerUserId` columns are read only as ownership ACLs against
+ * the session, so authorization resolves inside the events domain (D1).
+ *
+ * Sessions with no institution and no ADMIN/SUPER_ADMIN role are
+ * platform-level (the historical behavior) and may manage any organizer.
  */
 export async function requireEventOrganizer(request?: NextRequest): Promise<EventOrganizerContext> {
   await requireEventGate();
@@ -237,7 +265,7 @@ export async function requireEventOrganizer(request?: NextRequest): Promise<Even
 
   const organizer = await prisma.eventOrganizer.findUnique({
     where: { id: selected },
-    select: { id: true, clubId: true },
+    select: { id: true, clubId: true, ownerUserId: true },
   });
 
   if (!organizer) {
@@ -245,9 +273,22 @@ export async function requireEventOrganizer(request?: NextRequest): Promise<Even
   }
 
   const institutionId = session.user.institutionId ?? null;
-  if (institutionId && organizer.clubId !== institutionId) {
-    throw new EventAuthError(403, 'Forbidden');
+  if (session.user.role === 'SUPER_ADMIN') {
+    // Branch 1 — platform super admin: every organizer.
+  } else if (institutionId) {
+    // Branch 2 — institution session: the club ACL (unchanged).
+    if (organizer.clubId !== institutionId) {
+      throw new EventAuthError(403, 'Forbidden');
+    }
+  } else if (session.user.role === 'ADMIN') {
+    // Branch 3 — organizer account: only the organizers it owns.
+    if (organizer.ownerUserId !== session.user.id) {
+      throw new EventAuthError(403, 'Forbidden');
+    }
   }
+  // No institution and no ADMIN/SUPER_ADMIN role: a platform-level session —
+  // the historical "may manage any organizer" behavior (real sessions always
+  // carry a role, so this arm is unreachable outside mocks).
 
   return { kind: 'organizer', organizerId: organizer.id };
 }

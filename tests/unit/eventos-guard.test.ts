@@ -20,6 +20,7 @@ vi.mock('next/headers', () => ({ cookies: mockCookies }));
 import {
   EventAuthError,
   requireEventGate,
+  requireEventAdmin,
   requireEventOrganizer,
   requireEventStaff,
   createEventStaffSession,
@@ -192,6 +193,197 @@ describe('requireEventOrganizer', () => {
     expect(mockPrisma.eventOrganizer.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'org-9' } })
     );
+  });
+});
+
+describe('requireEventOrganizer — owner precedence (organizer accounts)', () => {
+  beforeEach(() => {
+    mockPrisma.eventOrganizer.findUnique.mockReset();
+  });
+
+  function session(user: {
+    id?: string;
+    institutionId?: string | null;
+    role?: string;
+  }): void {
+    mockGetServerSession.mockResolvedValue({ user });
+  }
+
+  function organizer(row: { clubId: string | null; ownerUserId?: string | null }): void {
+    mockPrisma.eventOrganizer.findUnique.mockResolvedValue({ id: 'org-9', ...row });
+  }
+
+  function withOrganizerParam(): NextRequest {
+    return {
+      cookies: { get: () => undefined },
+      nextUrl: { searchParams: new URLSearchParams({ organizerId: 'org-9' }) },
+    } as unknown as NextRequest;
+  }
+
+  // Branch 1 — SUPER_ADMIN: ALL organizers, whatever their scope.
+  it('SUPER_ADMIN manages an organizer owned by another account', async () => {
+    gateOn();
+    session({ id: 'root-1', institutionId: null, role: 'SUPER_ADMIN' });
+    organizer({ clubId: null, ownerUserId: 'someone-else' });
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+
+  it('SUPER_ADMIN manages an institution-linked organizer', async () => {
+    gateOn();
+    session({ id: 'root-1', institutionId: null, role: 'SUPER_ADMIN' });
+    organizer({ clubId: 'club-7', ownerUserId: null });
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+
+  // Branch 1 wins BEFORE the club ACL even when the platform session carries
+  // an institution: the precedence is role-first (pin it).
+  it('SUPER_ADMIN with an institution still manages foreign organizers', async () => {
+    gateOn();
+    session({ id: 'root-1', institutionId: 'club-1', role: 'SUPER_ADMIN' });
+    organizer({ clubId: 'club-2', ownerUserId: 'someone-else' });
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+
+  // Branch 2 — ADMIN with an institution: the club ACL, 403 on foreign rows.
+  it('institution ADMIN manages its OWN organizer', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: 'club-1', role: 'ADMIN' });
+    organizer({ clubId: 'club-1', ownerUserId: null });
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+
+  it('institution ADMIN is 403 on a FOREIGN organizer (different club)', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: 'club-1', role: 'ADMIN' });
+    organizer({ clubId: 'club-2', ownerUserId: null });
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  it('institution ADMIN is 403 on an organizer owned by an organizer account (clubId null)', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: 'club-1', role: 'ADMIN' });
+    organizer({ clubId: null, ownerUserId: 'other-user' });
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  // Branch 3 — ADMIN with NO institution (organizer account): owner ACL only.
+  it('organizer account manages the organizer it owns', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: null, role: 'ADMIN' });
+    organizer({ clubId: null, ownerUserId: 'admin-1' });
+
+    await expect(requireEventOrganizer(withOrganizerParam())).resolves.toEqual({
+      kind: 'organizer',
+      organizerId: 'org-9',
+    });
+  });
+
+  it('organizer account is 403 on an organizer owned by ANOTHER account', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: null, role: 'ADMIN' });
+    organizer({ clubId: null, ownerUserId: 'someone-else' });
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  it('organizer account is 403 on an UNOWNED organizer (ownerUserId null)', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: null, role: 'ADMIN' });
+    organizer({ clubId: null, ownerUserId: null });
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  it('organizer account is 403 on an institution organizer (clubId set, foreign owner)', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: null, role: 'ADMIN' });
+    organizer({ clubId: 'club-1', ownerUserId: null });
+
+    await expectAuthError(requireEventOrganizer(withOrganizerParam()), 403);
+  });
+
+  it('never queries the Club or AdminUser tables for authorization', async () => {
+    gateOn();
+    session({ id: 'admin-1', institutionId: null, role: 'ADMIN' });
+    organizer({ clubId: null, ownerUserId: 'admin-1' });
+
+    await requireEventOrganizer(withOrganizerParam());
+
+    expect(mockPrisma).not.toHaveProperty('club');
+    expect(mockPrisma).not.toHaveProperty('adminUser');
+  });
+});
+
+describe('requireEventAdmin — context for list/create scoping', () => {
+  it('returns the institution scope plus the session identity and role', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue({
+      user: { id: 'admin-7', institutionId: 'club-3', role: 'ADMIN' },
+    });
+
+    await expect(requireEventAdmin()).resolves.toEqual({
+      kind: 'admin',
+      institutionId: 'club-3',
+      userId: 'admin-7',
+      role: 'ADMIN',
+    });
+  });
+
+  it('returns null institution for an organizer account', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue({
+      user: { id: 'admin-7', institutionId: null, role: 'ADMIN' },
+    });
+
+    await expect(requireEventAdmin()).resolves.toEqual({
+      kind: 'admin',
+      institutionId: null,
+      userId: 'admin-7',
+      role: 'ADMIN',
+    });
+  });
+
+  // Fail closed on the tenant boundary: Prisma DROPS `undefined` values from
+  // `where` filters, so a missing user id must normalize to a value that can
+  // never match a real owner — otherwise the owned-organizer filter silently
+  // degrades to "every organizer in the table".
+  it('normalizes a missing user id to an empty string (fail closed)', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue({
+      user: { institutionId: null, role: 'ADMIN' },
+    });
+
+    await expect(requireEventAdmin()).resolves.toEqual({
+      kind: 'admin',
+      institutionId: null,
+      userId: '',
+      role: 'ADMIN',
+    });
+  });
+
+  it('throws 401 without a session', async () => {
+    gateOn();
+    mockGetServerSession.mockResolvedValue(null);
+
+    await expectAuthError(requireEventAdmin(), 401);
   });
 });
 
