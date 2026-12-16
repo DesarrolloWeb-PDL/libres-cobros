@@ -386,3 +386,31 @@ export const RedemptionCreateSchema = z.object({
 });
 
 export type RedemptionCreateInput = z.infer<typeof RedemptionCreateSchema>;
+
+/**
+ * Organizer gateway credentials (spec TIC-3 / Phase 4 public checkout).
+ *
+ * `secret` is the API credential used to CREATE checkout sessions (Mercado
+ * Pago access token / Stripe secret key); `webhookSecret` is the optional
+ * signature-verification credential (MP client secret / Stripe whsec). Both
+ * travel only on this write payload and are stored through
+ * `upsertOrganizerGatewaySecrets` (AES-256-GCM at rest) — responses carry
+ * the boolean `GatewayGateStatus` flags alone, never the values.
+ *
+ * `.trim()` runs BEFORE `.min(1)` (ordered Zod checks), so a whitespace-only
+ * secret is rejected instead of encrypting to an empty value.
+ */
+export const GatewayCredentialsSchema = z.object({
+  gateway: z.enum(['MERCADOPAGO', 'STRIPE']),
+  secret: z.string().trim().min(1, 'Clave secreta requerida'),
+  webhookSecret: z.string().trim().nullable().optional(),
+});
+
+export type GatewayCredentialsInput = z.infer<typeof GatewayCredentialsSchema>;
+
+/** One gateway's read-only flags — booleans only, never secret material. */
+export interface GatewayGateStatus {
+  gateway: 'MERCADOPAGO' | 'STRIPE';
+  configured: boolean;
+  hasWebhookSecret: boolean;
+}
