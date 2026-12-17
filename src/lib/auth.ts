@@ -2,7 +2,8 @@ import { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { compare } from 'bcryptjs';
 import { prisma } from '@/lib/db';
-import { loginThroughAuthApi } from '@/lib/auth-api';
+import { loginThroughAuthApi, verifyAccessToken } from '@/lib/auth-api';
+import { escapeInsensitivePattern } from '@/lib/insensitive';
 import type { ScopedRole } from '@/lib/access';
 
 // Extend next-auth types
@@ -74,6 +75,58 @@ async function verifyCredentials(email: string, password: string) {
   return isValid ? user : null;
 }
 
+/**
+ * Resolve the local AdminUser for an OAuth login. The access token arrives
+ * from the auth-api OAuth callback (`<FRONTEND_URL>/oauth/callback#...`) and
+ * is verified LOCALLY with jose — exactly the same rules as the password
+ * bridge path.
+ *
+ * Requires the bridge (`AUTH_API_URL`): dormant deployments reject the
+ * token outright. Identity still comes from the local record matched BY
+ * EMAIL — no auto-provisioning, and a valid token whose email matches no
+ * local account fails with the same generic error as a wrong password (no
+ * account-existence oracle). Every failure returns null.
+ */
+async function verifyOAuthToken(accessToken: string) {
+  if (!process.env.AUTH_API_URL) {
+    return null;
+  }
+
+  const claims = await verifyAccessToken(accessToken);
+
+  if (!claims) {
+    return null;
+  }
+
+  // OAuth providers normalize emails to lowercase while local registration
+  // preserves the typed case, so the email match is case-insensitive.
+  // Case-insensitive lookup with LIKE wildcards escaped (`_` is legal in
+  // emails), then REQUIRE exactly one match: case-variant twin accounts are
+  // refused deterministically instead of letting findFirst pick one at
+  // random — an ambiguous identity must never become a session.
+  const candidates = await prisma.adminUser.findMany({
+    where: { email: { equals: escapeInsensitivePattern(claims.email), mode: 'insensitive' } },
+  });
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+/**
+ * Pick the active login mode from the submitted credentials: an OAuth
+ * access token (bridge only) or the existing email/password path. Anything
+ * else resolves to null — the same generic failure as a wrong password.
+ */
+async function resolveLoginUser(credentials?: Record<string, string>) {
+  if (credentials?.accessToken) {
+    return verifyOAuthToken(credentials.accessToken);
+  }
+
+  if (credentials?.email && credentials?.password) {
+    return verifyCredentials(credentials.email, credentials.password);
+  }
+
+  return null;
+}
+
 export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
@@ -81,13 +134,12 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
+        // OAuth login: the verified access token from the auth-api callback
+        // fragment (see resolveLoginUser). Never sent to auth-api again.
+        accessToken: { label: 'Access token', type: 'text' },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          return null;
-        }
-
-        const user = await verifyCredentials(credentials.email, credentials.password);
+        const user = await resolveLoginUser(credentials);
 
         if (!user) {
           return null;

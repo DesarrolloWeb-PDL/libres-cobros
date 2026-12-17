@@ -29,6 +29,44 @@ export type AuthApiClaims = {
 const REQUEST_TIMEOUT_MS = 5000;
 
 /**
+ * Verify an auth-api access token LOCALLY (jose, shared AUTH_JWT_SECRET,
+ * fixed issuer/audience) and return its claims, or null on any failure:
+ * missing secret, bad signature, wrong issuer/audience, expired token, or
+ * malformed claims. Used by both the password bridge and the OAuth login
+ * path. Never logs the token.
+ */
+export async function verifyAccessToken(
+  accessToken: string
+): Promise<AuthApiClaims | null> {
+  const secret = process.env.AUTH_JWT_SECRET;
+
+  if (!secret || !accessToken) {
+    return null;
+  }
+
+  try {
+    const { payload } = await jwtVerify(
+      accessToken,
+      new TextEncoder().encode(secret),
+      { issuer: 'auth-api', audience: 'api-clients' }
+    );
+
+    if (!payload.sub || typeof payload.email !== 'string' || payload.email.trim() === '') {
+      return null;
+    }
+
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      role: typeof payload.role === 'string' ? payload.role : '',
+    };
+  } catch {
+    // Invalid or expired token.
+    return null;
+  }
+}
+
+/**
  * Proxy credentials to auth-api and return the verified claims, or null on
  * any failure. Never logs the password or the token.
  */
@@ -60,27 +98,7 @@ export async function loginThroughAuthApi(
       return null;
     }
 
-    const secret = process.env.AUTH_JWT_SECRET;
-
-    if (!secret) {
-      return null;
-    }
-
-    const { payload } = await jwtVerify(
-      parsed.data.accessToken,
-      new TextEncoder().encode(secret),
-      { issuer: 'auth-api', audience: 'api-clients' }
-    );
-
-    if (!payload.sub || typeof payload.email !== 'string') {
-      return null;
-    }
-
-    return {
-      sub: payload.sub,
-      email: payload.email,
-      role: typeof payload.role === 'string' ? payload.role : '',
-    };
+    return verifyAccessToken(parsed.data.accessToken);
   } catch {
     // Network error, timeout, invalid JSON, or failed JWT verification.
     return null;
