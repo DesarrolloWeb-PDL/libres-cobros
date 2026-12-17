@@ -77,13 +77,42 @@ Recommended rollout order:
   bridged, password changes must be done through auth-api
   (`/forgot-password`, `/reset-password`).
 
+## OAuth login (Google / Facebook)
+
+With the bridge active, the login page also shows **Continuar con Google**
+and **Continuar con Facebook**. Configuration lives mostly in auth-api:
+
+1. **auth-api owns the whole OAuth flow.** In its environment set:
+   - `FRONTEND_URL=<this app's origin>` (e.g. `https://app.example.com`) —
+     the browser lands on `<FRONTEND_URL>/oauth/callback#access_token=...`
+     after the provider consent screen.
+   - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` and `FACEBOOK_CLIENT_ID` /
+     `FACEBOOK_CLIENT_SECRET`, with the provider apps' redirect URI pointing
+     at auth-api: `<auth-api origin>/auth/google/callback` and
+     `<auth-api origin>/auth/facebook/callback`.
+2. **This app needs nothing new**: the same `AUTH_API_URL` + `AUTH_JWT_SECRET`
+   already required by the bridge. The buttons only render when
+   `AUTH_API_URL` is set (dormant deployments show nothing new), and only a
+   boolean — never the URL — crosses from the server wrapper into the client
+   form.
+3. **The callback page** (`/oauth/callback`) reads `#access_token=` once,
+   scrubs the fragment with `history.replaceState` (no token lingers in the
+   URL, history, or screenshots), then hands the token to the credentials
+   provider. The token is verified **locally** with `jose` (same rules as
+   the password bridge) and mapped to the local `AdminUser` **by email** —
+   no auto-provisioning: an unknown email fails with the same generic error
+   as a wrong password. The user must exist in both places (see
+   "Provisioning existing accounts" above); OAuth accounts are provisioned
+   without needing to know a password.
+
 ## Verification
 
 ```bash
 npx vitest run tests/unit/auth-api-bridge.test.ts   # bridge + legacy modes
+npx vitest run tests/unit/oauth-login.test.ts       # OAuth login seams
 npx vitest run                                      # full suite
 npx tsc --noEmit
-npx eslint src/lib/auth.ts src/lib/auth-api.ts tests/unit/auth-api-bridge.test.ts
+npx eslint src/lib/auth.ts src/lib/auth-api.ts tests/unit/auth-api-bridge.test.ts tests/unit/oauth-login.test.ts
 ```
 
 The bridge tests use fully fictitious emails, passwords, and test-only

@@ -30,9 +30,7 @@ const MAX_CODE = 1_000_000; // 6 digits: 000000..999999
  * so an unescaped `a_b@x.test` would pattern-match `axb@x.test`. Escape the
  * wildcards so the comparison is case-insensitive but still EXACT.
  */
-export function escapeInsensitivePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
+export { escapeInsensitivePattern } from '@/lib/insensitive';
 
 export function normalizeBuyerEmail(email: string): string {
   return email.trim().toLowerCase();
