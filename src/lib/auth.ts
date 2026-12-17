@@ -2,6 +2,7 @@ import { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { compare } from 'bcryptjs';
 import { prisma } from '@/lib/db';
+import { loginThroughAuthApi } from '@/lib/auth-api';
 import type { ScopedRole } from '@/lib/access';
 
 // Extend next-auth types
@@ -33,6 +34,46 @@ declare module 'next-auth/jwt' {
   }
 }
 
+/**
+ * Resolve the local AdminUser for a login attempt, checking the password
+ * according to the active mode.
+ *
+ * - `AUTH_API_URL` unset → legacy path: bcrypt against the local
+ *   `passwordHash`, byte-identical to the pre-bridge behavior.
+ * - `AUTH_API_URL` set → bridge path: the password goes ONLY to auth-api;
+ *   local bcrypt never sees it. The returned access token is verified
+ *   locally (jose) and must belong to the submitted email. Identity (and
+ *   therefore role/institution scoping) stays the local AdminUser — a valid
+ *   auth-api login with no matching account is rejected with the same
+ *   generic error as a wrong password (no auto-provisioning, no
+ *   account-existence oracle). Every failure returns null.
+ */
+async function verifyCredentials(email: string, password: string) {
+  if (process.env.AUTH_API_URL) {
+    const claims = await loginThroughAuthApi(email, password);
+
+    if (!claims || claims.email.toLowerCase() !== email.trim().toLowerCase()) {
+      return null;
+    }
+
+    // Resolve by EMAIL in AdminUser; role/institution come from this local
+    // record, never from the token.
+    return prisma.adminUser.findUnique({ where: { email } });
+  }
+
+  const user = await prisma.adminUser.findUnique({
+    where: { email },
+  });
+
+  if (!user) {
+    return null;
+  }
+
+  const isValid = await compare(password, user.passwordHash);
+
+  return isValid ? user : null;
+}
+
 export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
@@ -46,17 +87,9 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        const user = await prisma.adminUser.findUnique({
-          where: { email: credentials.email },
-        });
+        const user = await verifyCredentials(credentials.email, credentials.password);
 
         if (!user) {
-          return null;
-        }
-
-        const isValid = await compare(credentials.password, user.passwordHash);
-
-        if (!isValid) {
           return null;
         }
 
