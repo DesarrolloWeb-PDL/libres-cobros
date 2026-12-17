@@ -988,3 +988,21 @@ model EventGatewayCredential {
   // Exactly one credential row per organizer per gateway.
   @@unique([organizerId, gateway])
 }
+
+// One-time buyer access code for the public "Mis entradas" portal (email +
+// 6-digit code, account-less). The code itself is never stored: only its
+// SHA-256 hash. DELIBERATELY standalone — `email` is a plain string with NO
+// relations, so the events domain keeps zero FKs into Member | Plan | Fee |
+// Payment (the member-portal OTP lives in its own `MemberLoginCode` table).
+model EventBuyerOtp {
+  id         String    @id @default(cuid())
+  email      String    // normalized (trimmed + lowercased) buyer email
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([email])
+  @@index([expiresAt])
+}
