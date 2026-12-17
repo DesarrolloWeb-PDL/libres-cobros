@@ -11,6 +11,7 @@ const navItems = [
   { label: 'Cómo funciona', href: '#como-funciona' },
   { label: 'Funciones', href: '#funciones' },
   { label: 'Eventos', href: '#eventos' },
+  { label: 'Libres Tickets', href: '/tickets' },
   { label: 'Precios', href: '#precios' },
   { label: 'FAQ', href: '#faq' },
 ];

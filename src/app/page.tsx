@@ -365,6 +365,10 @@ export default async function LandingPage() {
               <Link href="/admin/eventos" className="font-medium text-primary hover:underline">
                 creá tu evento y probalo →
               </Link>
+              {' o '}
+              <Link href="/tickets" className="font-medium text-primary hover:underline">
+                mirá Libres Tickets →
+              </Link>
             </p>
             </div>
           </div>

@@ -118,6 +118,14 @@ describe('Landing — sección de eventos', () => {
     expect(eventos.textContent).not.toMatch(/registrá el tuyo|se activa por club/i);
   });
 
+  // The events section is the natural doorway to the Libres Tickets product.
+  it('la sección de eventos enlaza a Libres Tickets', async () => {
+    render(await LandingPage());
+
+    const link = screen.getByRole('link', { name: /mirá libres tickets/i });
+    expect(link).toHaveAttribute('href', '/tickets');
+  });
+
   // The six services keep the event's sequence: the grid reads left to right
   // from pre-sale to closing.
   it('ordena las cards por el ciclo de vida del evento', async () => {
