@@ -25,6 +25,13 @@ describe('Landing Header — Portal de socios', () => {
     }
   });
 
+  it('ofrece un acceso directo a Libres Tickets', () => {
+    render(<Header />);
+
+    const link = screen.getAllByRole('link', { name: /libres tickets/i })[0];
+    expect(link).toHaveAttribute('href', '/tickets');
+  });
+
   it('el botón de socios es secundario (borde, sin relleno accent)', () => {
     render(<Header />);
 

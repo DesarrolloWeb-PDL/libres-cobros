@@ -251,7 +251,9 @@ export default async function TicketsLandingPage() {
           </nav>
         </div>
         <p className="mx-auto mt-6 max-w-6xl text-xs text-muted-foreground">
-          Un producto de Libres Cobros.
+          <Link href="/" className="text-muted-foreground hover:text-foreground hover:underline">
+            Un producto de Libres Cobros.
+          </Link>
         </p>
       </footer>
     </div>
