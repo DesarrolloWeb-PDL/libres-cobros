@@ -1,4 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+// Pin the env BEFORE the landing module loads: its CTA constant reads
+// NEXT_PUBLIC_LIBRES_TICKETS_URL at module scope.
+vi.hoisted(() => vi.stubEnv('NEXT_PUBLIC_LIBRES_TICKETS_URL', 'https://tickets.example.test'));
+
+const TICKETS_URL = 'https://tickets.example.test';
 import { render, screen } from '@testing-library/react';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,6 +27,10 @@ import LandingPage from '@/app/page';
 describe('Landing — sección de eventos', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('muestra la sección #eventos con el slogan de eventos', async () => {
@@ -118,12 +128,14 @@ describe('Landing — sección de eventos', () => {
     expect(eventos.textContent).not.toMatch(/registrá el tuyo|se activa por club/i);
   });
 
-  // The events section is the natural doorway to the Libres Tickets product.
+  // The events section is the natural doorway to the standalone Libres
+  // Tickets product: an external, env-driven link (S4 — the brand and the
+  // landing live in the standalone app now).
   it('la sección de eventos enlaza a Libres Tickets', async () => {
     render(await LandingPage());
 
     const link = screen.getByRole('link', { name: /mirá libres tickets/i });
-    expect(link).toHaveAttribute('href', '/tickets');
+    expect(link).toHaveAttribute('href', TICKETS_URL);
   });
 
   // The six services keep the event's sequence: the grid reads left to right

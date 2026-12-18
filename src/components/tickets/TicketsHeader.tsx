@@ -12,11 +12,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 /**
- * Sticky header of the Libres Tickets landing (`/tickets`): its OWN shell —
- * not the marketing landing Header — with the wordmark, the two public
- * doors, and ONE "Ingresar" menu splitting the two audiences: organizers
- * (`/login`) and ticket buyers (`/mis-entradas`). The compact mobile menu
- * repeats the same doors.
+ * Sticky header of the events shell (`/mis-entradas` and the public
+ * events surfaces): its OWN shell — not the marketing landing Header —
+ * with the wordmark, the two public doors, and ONE "Ingresar" menu
+ * splitting the two audiences: organizers (`/login`) and ticket buyers
+ * (`/mis-entradas`). The compact mobile menu repeats the same doors.
  */
 
 const NAV_LINKS = [
@@ -62,10 +62,10 @@ export function TicketsHeader() {
     <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link
-          href="/tickets"
+          href="/eventos"
           className="rounded-md font-heading text-lg font-extrabold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
-          <span className="text-foreground">Libres</span> <span className="text-accent">Tickets</span>
+          <span className="text-foreground">Eventos</span>
         </Link>
 
         <nav className="hidden items-center gap-5 md:flex">

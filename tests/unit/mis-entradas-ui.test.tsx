@@ -118,7 +118,7 @@ afterEach(() => {
 });
 
 describe('/mis-entradas page', () => {
-  it('opens on the email step under the Libres Tickets shell', async () => {
+  it('opens on the email step under the Eventos shell', async () => {
     render(<MisEntradasPage />);
 
     expect(
@@ -132,7 +132,7 @@ describe('/mis-entradas page', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enviar código' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Libres Tickets' })).toHaveAttribute('href', '/tickets');
+    expect(screen.getByRole('link', { name: 'Eventos' })).toHaveAttribute('href', '/eventos');
   });
 
   it('goes straight to the list when a session is already live', async () => {

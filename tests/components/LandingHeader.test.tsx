@@ -1,8 +1,19 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+// Pin the env BEFORE the Header module loads: its nav config reads
+// NEXT_PUBLIC_LIBRES_TICKETS_URL at module scope.
+vi.hoisted(() => vi.stubEnv('NEXT_PUBLIC_LIBRES_TICKETS_URL', 'https://tickets.example.test'));
+
+const TICKETS_URL = 'https://tickets.example.test';
+
 import { render, screen } from '@testing-library/react';
 import { Header } from '@/components/landing/Header';
 
 describe('Landing Header — Portal de socios', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('muestra el botón "Portal de socios" apuntando al selector de institución', () => {
     render(<Header />);
 
@@ -29,7 +40,7 @@ describe('Landing Header — Portal de socios', () => {
     render(<Header />);
 
     const link = screen.getAllByRole('link', { name: /libres tickets/i })[0];
-    expect(link).toHaveAttribute('href', '/tickets');
+    expect(link).toHaveAttribute('href', TICKETS_URL);
   });
 
   it('el botón de socios es secundario (borde, sin relleno accent)', () => {

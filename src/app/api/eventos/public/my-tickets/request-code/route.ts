@@ -117,7 +117,7 @@ function buildCodeEmailHtml(code: string): string {
         <p style="color: #d1d5db; font-size: 15px; margin: 16px 0 0;">Vence en 10 minutos. Si no pediste este código, ignorá este email.</p>
       </div>
       <div style="padding: 0 32px 24px;">
-        <p style="color: #6b7280; font-size: 12px; margin: 0;">Este es un email automático de Libres Tickets.</p>
+        <p style="color: #6b7280; font-size: 12px; margin: 0;">Este es un email automático de Eventos.</p>
       </div>
     </div>`;
 }
