@@ -117,3 +117,13 @@ npx eslint src/lib/auth.ts src/lib/auth-api.ts tests/unit/auth-api-bridge.test.t
 
 The bridge tests use fully fictitious emails, passwords, and test-only
 secrets — never real credentials.
+
+## Note: "Libres Tickets" is a standalone app
+
+The ticketing brand **Libres Tickets** now belongs to the standalone
+`libres-tickets` app (https://libres-tickets.vercel.app — own repository,
+own database, own deploy). This project keeps its events feature as the
+optional club tool **"Eventos"**; `/tickets` here is only a server-side
+redirect to the standalone app, driven by `NEXT_PUBLIC_LIBRES_TICKETS_URL`
+(fallback: the live URL above) — the same value used by the landing's nav
+entry and events CTA.

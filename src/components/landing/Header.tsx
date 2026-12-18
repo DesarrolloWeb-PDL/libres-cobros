@@ -6,12 +6,18 @@ import { Menu, X } from 'lucide-react';
 import { Logo } from '@/components/Logo';
 import { Wordmark } from '@/components/Wordmark';
 
+// The standalone Libres Tickets app owns the brand now: this nav entry is
+// an external link (env-driven, same target as the `/tickets` redirect),
+// not an internal route anymore.
+const LIBRES_TICKETS_URL =
+  process.env.NEXT_PUBLIC_LIBRES_TICKETS_URL || 'https://libres-tickets.vercel.app';
+
 const navItems = [
   { label: 'Por qué', href: '#problema' },
   { label: 'Cómo funciona', href: '#como-funciona' },
   { label: 'Funciones', href: '#funciones' },
   { label: 'Eventos', href: '#eventos' },
-  { label: 'Libres Tickets', href: '/tickets' },
+  { label: 'Libres Tickets', href: LIBRES_TICKETS_URL },
   { label: 'Precios', href: '#precios' },
   { label: 'FAQ', href: '#faq' },
 ];

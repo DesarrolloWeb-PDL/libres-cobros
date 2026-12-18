@@ -4,14 +4,14 @@ import { TicketsHeader } from '@/components/tickets/TicketsHeader';
 import { MisEntradasPortal } from '@/components/tickets/MisEntradasPortal';
 
 /**
- * `/mis-entradas`: the buyer door of the Libres Tickets landing (the
- * "usuario" side of the email + 6-digit-code portal). Visual sibling of
- * `/tickets` — same standalone shell (own header/footer) and navy band,
- * quieter because the page's job is the form, not the pitch.
+ * `/mis-entradas`: the buyer door of the club's events tool (the
+ * "usuario" side of the email + 6-digit-code portal). Same shell as the
+ * public events surfaces (own header/footer) and navy band, quieter
+ * because the page's job is the form, not the pitch.
  */
 
 export const metadata: Metadata = {
-  title: 'Mis entradas — Libres Tickets',
+  title: 'Mis entradas — Eventos',
   description: 'Consultá tus compras de entradas y abrí tu QR desde cualquier dispositivo.',
 };
 
@@ -28,12 +28,12 @@ export default function MisEntradasPage() {
       <TicketsHeader />
 
       <main className="flex-1">
-        {/* Compact navy band: the /tickets hero identity, at form-page scale. */}
+        {/* Compact navy band: the events hero identity, at form-page scale. */}
         <section className="relative overflow-hidden bg-[#001a40]">
           <div className="hero-scrim-navy absolute inset-0" aria-hidden />
           <div className="relative mx-auto max-w-6xl px-6 py-10 sm:py-14">
             <p className="font-mono text-xs tracking-[0.3em] text-white/80 uppercase">
-              LIBRES TICKETS
+              EVENTOS
             </p>
             <h1 className="mt-3 font-heading text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
               Mis entradas
@@ -52,8 +52,7 @@ export default function MisEntradasPage() {
       <footer className="border-t px-6 py-10">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="font-heading text-base font-extrabold tracking-tight">
-            <span className="text-foreground">Libres</span>{' '}
-            <span className="text-accent">Tickets</span>
+            <span className="text-foreground">Eventos</span>
           </p>
           <nav className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
             {FOOTER_LINKS.map((link) => (

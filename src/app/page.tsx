@@ -22,6 +22,11 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+// The standalone Libres Tickets app owns the brand and the landing now:
+// the events CTA leaves this site for it (env-driven external link).
+const LIBRES_TICKETS_URL =
+  process.env.NEXT_PUBLIC_LIBRES_TICKETS_URL || 'https://libres-tickets.vercel.app';
+
 /* Marketing copy (Spanish, voseo) per replica/launch/landing.md — Angle A.
    Comparative claims are generic on purpose; approved wording lives in
    replica/launch/pricing.md (LEGAL REVIEW REQUIRED section). */
@@ -366,7 +371,7 @@ export default async function LandingPage() {
                 creá tu evento y probalo →
               </Link>
               {' o '}
-              <Link href="/tickets" className="font-medium text-primary hover:underline">
+              <Link href={LIBRES_TICKETS_URL} className="font-medium text-primary hover:underline">
                 mirá Libres Tickets →
               </Link>
             </p>
