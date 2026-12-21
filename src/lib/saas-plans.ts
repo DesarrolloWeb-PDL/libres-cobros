@@ -73,19 +73,26 @@ export function getPlanFeatures(maxMembers: number): string[] {
 }
 
 export async function getActiveLandingPlans(): Promise<LandingPlan[]> {
-  const plans = await prisma.saasPlan.findMany({
-    where: { isActive: true },
-    orderBy: { maxMembers: 'asc' },
-  });
+  try {
+    const plans = await prisma.saasPlan.findMany({
+      where: { isActive: true },
+      orderBy: { maxMembers: 'asc' },
+    });
 
-  return plans.map((plan) => ({
-    id: plan.id,
-    name: plan.name,
-    audience: formatPlanAudience(plan.minMembers, plan.maxMembers),
-    price: formatPlanPrice(plan.priceArs),
-    period: plan.priceArs === 0 ? 'para siempre' : 'por mes',
-    highlight: plan.highlight,
-    features: getPlanFeatures(plan.maxMembers),
-    cta: 'Registrar mi club',
-  }));
+    return plans.map((plan) => ({
+      id: plan.id,
+      name: plan.name,
+      audience: formatPlanAudience(plan.minMembers, plan.maxMembers),
+      price: formatPlanPrice(plan.priceArs),
+      period: plan.priceArs === 0 ? 'para siempre' : 'por mes',
+      highlight: plan.highlight,
+      features: getPlanFeatures(plan.maxMembers),
+      cta: 'Registrar mi club',
+    }));
+  } catch (error) {
+    // A catalog outage must not take the whole landing down: render no cards
+    // instead. The failure is still logged so the server trace keeps it.
+    console.error('[saas-plans] Failed to load the active plan catalog', error);
+    return [];
+  }
 }
